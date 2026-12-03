@@ -1472,11 +1472,6 @@ function getLocalizedText(text, lang) {
       }
       setSafeText('txtCatalogAll', d.catAll);
       setSafeText('catBtn_ALL', d.catAll);
-      setSafeText('catBtn_BARREL', (lang === 'km' ? '💧 ទឹកធុង ២០L' : (lang === 'zh' ? '💧 20L 大桶水' : '💧 20L Barrels')));
-      setSafeText('catBtn_PACK', (lang === 'km' ? '📦 ទឹកយួរ / ដប' : (lang === 'zh' ? '📦 瓶装/提装' : '📦 Bottled Packs')));
-      setSafeText('catBtn_GROCERY', (lang === 'km' ? '🍚 ស្បៀង & គ្រឿងទេស' : (lang === 'zh' ? '🍚 粮油副食' : '🍚 Food & Groceries')));
-      setSafeText('catBtn_HOUSEHOLD', (lang === 'km' ? '🧻 របស់ប្រើប្រាស់' : (lang === 'zh' ? '🧻 日常百货' : '🧻 Daily Essentials')));
-      setSafeText('catBtn_EQUIP', (lang === 'km' ? '🛢️ បរិក្ខារ / ជើងទម្រ' : (lang === 'zh' ? '🛢️ 支架配件' : '🛢️ Equipment & Stands')));
 
       setSafeText('modalBadge', d.modalBadge);
       setSafeText('modalQtyLabel', d.modalQty);
@@ -1623,8 +1618,15 @@ function getLocalizedText(text, lang) {
 async function loadStoreOnlineProducts() {
   var grid = document.getElementById('catalogGrid');
 
-  // 🚀 ១. ស្រង់ទំនិញពី Cache ក្នុងទូរស័ព្ទមកបង្ហាញភ្លាមៗក្នុង 0.05 វិនាទី (គ្មានការវិលកង់ Spinner យូរទៀតទេ!)
+  // 🚀 ១. ស្រង់ទំនិញ & ឈ្មោះប្រភេទពី Cache ក្នុងទូរស័ព្ទមកបង្ហាញភ្លាមៗក្នុង 0.05 វិនាទី
   try {
+    var cachedCats = localStorage.getItem('kc_cached_categories');
+    if (cachedCats) {
+      var parsedCachedCats = JSON.parse(cachedCats);
+      if (Array.isArray(parsedCachedCats) && parsedCachedCats.length > 0) {
+        DYNAMIC_STORE_CATEGORIES = parsedCachedCats;
+      }
+    }
     var cachedCatalog = localStorage.getItem('kc_cached_catalog');
     if (cachedCatalog) {
       STORE_CATALOG = JSON.parse(cachedCatalog);
@@ -1663,6 +1665,17 @@ async function loadStoreOnlineProducts() {
     var setMap = {};
     setList.forEach(function(r) { setMap[r.key] = r.value; });
     window.__kcCachedSettingsMap = setMap;
+
+    // 📂 ទាញឈ្មោះប្រភេទថ្មី (Store_Categories) មកប្រើភ្លាមៗមុនបង្ហាញប៊ូតុង
+    if (setMap['Store_Categories']) {
+      try {
+        var freshCats = JSON.parse(setMap['Store_Categories']);
+        if (Array.isArray(freshCats) && freshCats.length > 0) {
+          DYNAMIC_STORE_CATEGORIES = freshCats;
+          localStorage.setItem('kc_cached_categories', JSON.stringify(freshCats));
+        }
+      } catch(catErr) {}
+    }
 
     // 💵 អត្រាប្តូរប្រាក់ស្តង់ដារ
     exchangeRateUSD = parseFloat(setMap['Exchange_Rate_USD'] || 4100);
@@ -2048,30 +2061,34 @@ function renderCategoryChips() {
     }
   }
 
-  // គ. វចនានុក្រមបកប្រែ ៣ ភាសាសម្រាប់ Category គោល
+  // គ. វចនានុក្រមបកប្រែ ៣ ភាសាសម្រាប់ Category គោល (ប្រើតែពេលមិនទាន់កែឈ្មោះដើម)
   var defaultTranslations = {
-    BARREL: { en: '💧 20L Barrels', zh: '💧 20L 大桶水', km: '💧 ទឹកធុង ២០L' },
-    PACK: { en: '📦 Bottled Packs', zh: '📦 瓶装/提装', km: '📦 ទឹកយួរ / ដប' },
-    GROCERY: { en: '🍚 Food & Groceries', zh: '🍚 粮油副食', km: '🍚 ស្បៀង & គ្រឿងទេស' },
-    HOUSEHOLD: { en: '🧻 Daily Essentials', zh: '🧻 日常百货', km: '🧻 របស់ប្រើប្រាស់' },
-    EQUIP: { en: '🛢️ Stands & Equipment', zh: '🛢️ 支架配件', km: '🛢️ ជើងទម្រ / បរិក្ខារ' }
+    BARREL: { en: '20L Barrels', zh: '20L 大桶水', orig: ['ទឹកធុង ២០L'] },
+    PACK: { en: 'Bottled Packs', zh: '瓶装/提装', orig: ['ទឹកយួរ / ដប'] },
+    GROCERY: { en: 'Food & Groceries', zh: '粮油副食', orig: ['ស្បៀង & គ្រឿងទេស'] },
+    HOUSEHOLD: { en: 'Daily Essentials', zh: '日常百货', orig: ['របស់ប្រើប្រាស់', 'របស់ប្រើប្រាស់ & អនាម័យ'] },
+    EQUIP: { en: 'Stands & Equipment', zh: '支架配件', orig: ['បរិក្ខារ & ជើងទម្រ', 'ជើងទម្រ / បរិក្ខារ'] }
   };
 
-  // ឃ. បង្កើតប៊ូតុងតាម Dynamic Categories (បកប្រែ ៣ ភាសាស្វ័យប្រវត្តិ ១០០%)
+  // ឃ. បង្កើតប៊ូតុងតាម Dynamic Categories (បង្ហាញតាមឈ្មោះ & Icon ថ្មីពី Settings ១០០%)
   DYNAMIC_STORE_CATEGORIES.forEach(function(cat) {
     var cKey = cat.key.toUpperCase();
     var itemCount = counts[cKey] || 0;
 
     if (itemCount > 0) { // ✅ បង្ហាញតែ Category ណាដែលមានទំនិញ
       var isActive = (activeCatalogCategoryFilter === cKey);
+      var iconStr = cat.icon || '📦';
+      var rawCatName = (cat.name || '').trim();
       var displayName = '';
 
-      if (defaultTranslations[cKey]) {
-        displayName = defaultTranslations[cKey][currentLang] || defaultTranslations[cKey].km;
+      if (currentLang === 'km') {
+        displayName = iconStr + ' ' + rawCatName;
+      } else if (defaultTranslations[cKey] && defaultTranslations[cKey].orig.indexOf(rawCatName) !== -1) {
+        displayName = iconStr + ' ' + (defaultTranslations[cKey][currentLang] || rawCatName);
       } else {
-        // 🌐 បើជា Category ថ្មីស្រឡាង បញ្ជូនទៅបកប្រែស្វ័យប្រវត្តិភ្លាម
-        var translatedCatName = (currentLang === 'km') ? cat.name : getLocalizedText(cat.name, currentLang);
-        displayName = (cat.icon || '📦') + ' <span data-trans-key="' + cat.name + '">' + translatedCatName + '</span>';
+        var translatedCatName = getLocalizedText(rawCatName, currentLang);
+        var safeTransKey = rawCatName.replace(/"/g, '&quot;');
+        displayName = iconStr + ' <span data-trans-key="' + safeTransKey + '">' + translatedCatName + '</span>';
       }
 
       html += '<button type="button" onclick="filterCatalog(\'' + cKey + '\', this)" id="catBtn_' + cKey + '" class="cat-chip px-4 py-2 rounded-2xl whitespace-nowrap active:scale-95 transition ' + 
@@ -2080,7 +2097,6 @@ function renderCategoryChips() {
       '</button>';
     }
   });
-
   container.innerHTML = html;
 }
 
