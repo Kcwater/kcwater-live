@@ -4432,6 +4432,7 @@ function shareViaNativeSheet() {
     var isAppInStandaloneMode = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
     var uaStr = (navigator.userAgent || navigator.vendor || window.opera || '').toLowerCase();
     var isIosDevice = /iphone|ipad|ipod/.test(uaStr);
+    var isInTelegramApp = uaStr.includes('telegram') || (window.Telegram && window.Telegram.WebApp && !!window.Telegram.WebApp.initData);
 
     // 📲 ១. ចុះឈ្មោះ Service Worker ភ្លាមៗដើម្បីឱ្យ Chrome បើកសិទ្ធិដំឡើង App
     if ('serviceWorker' in navigator) {
@@ -4442,21 +4443,22 @@ function shareViaNativeSheet() {
     window.addEventListener('beforeinstallprompt', function(e) {
       e.preventDefault();
       deferredPwaPrompt = e;
-      if (!isAppInStandaloneMode) {
-        setTimeout(showPwaInstallBanner, 1500); // បង្ហាញក្រោយ ១.៥ វិនាទី
+      if (!isAppInStandaloneMode && !isInTelegramApp) {
+        setTimeout(showPwaInstallBanner, 800);
       }
     });
 
-    // 📲 ៣. មុខងារបង្ហាញបដា
+    // 📲 ៣. មុខងារបង្ហាញបដា (បង្ហាញជានិច្ចលើ Chrome & Safari បើមិនទាន់ដំឡើង)
     function showPwaInstallBanner() {
-      if (isAppInStandaloneMode) return;
+      if (isAppInStandaloneMode || isInTelegramApp || window.__isMetaInApp) return;
+      if (sessionStorage.getItem('kc_pwa_dismissed')) return;
       var banner = document.getElementById('pwaInstallBanner');
-      if (banner && deferredPwaPrompt) {
+      if (banner) {
         banner.classList.remove('hidden');
       }
     }
-    
-    // ៤. ពេលភ្ញៀវចុចប៊ូតុង «ដំឡើង App»
+
+    // ៤. ពេលភ្ញៀវចុចប៊ូតុង «ដំឡើង»
     function triggerPwaInstallAction() {
       if (isIosDevice) {
         openPwaIosModal();
@@ -4483,7 +4485,32 @@ function shareViaNativeSheet() {
 
     function openPwaIosModal() {
       var modal = document.getElementById('pwaIosGuideModal');
-      if (modal) modal.classList.remove('hidden');
+      if (!modal) return;
+      if (!isIosDevice) {
+        var iconEl = modal.querySelector('.w-12 i');
+        var titleEl = modal.querySelector('h3');
+        var subEl = modal.querySelector('p');
+        var stepsBox = modal.querySelector('.bg-slate-50');
+        if (iconEl) iconEl.className = 'fab fa-chrome text-emerald-700';
+        if (titleEl) titleEl.innerText = 'ដំឡើង App KC MART លើ Android / Chrome';
+        if (subEl) subEl.innerText = 'ដើម្បីប្រើប្រាស់ពេញអេក្រង់ គ្មាន Tab Browser និងគ្មានរូប Google';
+        if (stepsBox) {
+          stepsBox.innerHTML =
+            '<div class="flex items-center gap-2.5">' +
+              '<span class="w-6 h-6 rounded-lg bg-emerald-600 text-white flex items-center justify-center text-xs font-black shrink-0">1</span>' +
+              '<span>ចុចសញ្ញាចុច ៣ <b class="text-slate-900 font-black">⋮ (នៅជ្រុងលើស្តាំ Chrome)</b></span>' +
+            '</div>' +
+            '<div class="flex items-center gap-2.5">' +
+              '<span class="w-6 h-6 rounded-lg bg-emerald-600 text-white flex items-center justify-center text-xs font-black shrink-0">2</span>' +
+              '<span>រើសយក <b class="text-slate-900">«Add to Home screen»</b> ឬ <b class="text-slate-900">«Install app»</b></span>' +
+            '</div>' +
+            '<div class="flex items-center gap-2.5">' +
+              '<span class="w-6 h-6 rounded-lg bg-emerald-600 text-white flex items-center justify-center text-xs font-black shrink-0">3</span>' +
+              '<span>ចុចរើស <b class="text-emerald-700">«Install (ដំឡើង)»</b> *(កុំរើស Create shortcut)* ជាការស្រេច!</span>' +
+            '</div>';
+        }
+      }
+      modal.classList.remove('hidden');
     }
 
     function closePwaIosModal() {
@@ -4492,13 +4519,10 @@ function shareViaNativeSheet() {
       dismissPwaBanner();
     }
 
-    // ៥. ពិនិត្យដាស់តឿនសម្រាប់ iPhone ពេលបើកលើ Safari ដំបូង
+    // ៥. បង្ហាញបដាដំឡើង App ក្រោយបើកទំព័រ ២ វិនាទី (ទាំង Android, PC & iPhone)
     window.addEventListener('DOMContentLoaded', function() {
-      if (!isAppInStandaloneMode && isIosDevice && !sessionStorage.getItem('kc_pwa_dismissed')) {
-        setTimeout(function() {
-          var banner = document.getElementById('pwaInstallBanner');
-          if (banner) banner.classList.remove('hidden');
-        }, 2500);
+      if (!isAppInStandaloneMode && !isInTelegramApp && !window.__isMetaInApp && !sessionStorage.getItem('kc_pwa_dismissed')) {
+        setTimeout(showPwaInstallBanner, 2000);
       }
     });
 
