@@ -583,15 +583,21 @@ async function selectCustomerForSettlement(custName) {
           '</div>' +
         '</td>') : '<td class="p-2 text-center text-slate-300">-</td>';
 
+      var paidBefore = parseFloat(item.paid_khr || 0);
+      var remainUnpaidAmt = Math.max(0, parseFloat(item.total || 0) - paidBefore);
+      var prePaidNote = (paidBefore > 0)
+        ? ('<br><small class="text-blue-700 font-bold text-[9px]">(បានបង់មុន: ៛ ' + paidBefore.toLocaleString() + ')</small>')
+        : '';
+
       html += '<tr class="border-b hover:bg-blue-50/40 transition">' +
         '<td class="p-2 text-center">' +
-          '<input type="checkbox" class="settle-item-cb w-4 h-4 accent-green-600 cursor-pointer" data-id="' + item.id + '" data-total="' + item.total + '" onchange="recalcSettlementCalculation()" checked>' +
+          '<input type="checkbox" class="settle-item-cb w-4 h-4 accent-green-600 cursor-pointer" data-id="' + item.id + '" data-total="' + remainUnpaidAmt + '" onchange="recalcSettlementCalculation()" checked>' +
         '</td>' +
         '<td class="p-2 text-gray-500 text-[10px] whitespace-nowrap text-center">' + dateStr + '</td>' +
-        '<td class="p-2 font-bold text-gray-800">' + item.product_name + recTag + '</td>' +
+        '<td class="p-2 font-bold text-gray-800">' + item.product_name + recTag + prePaidNote + '</td>' +
         '<td class="p-2 text-center font-bold text-blue-700">' + item.qty + '</td>' +
         '<td class="p-2 text-right text-gray-600">' + Number(item.price).toLocaleString() + '</td>' +
-        '<td class="p-2 text-right font-black text-green-700 whitespace-nowrap">៛ ' + Number(item.total).toLocaleString() + '</td>' +
+        '<td class="p-2 text-right font-black text-green-700 whitespace-nowrap">៛ ' + Number(remainUnpaidAmt).toLocaleString() + '</td>' +
         actionBtnsHtml +
       '</tr>';
     });
@@ -696,7 +702,7 @@ async function loadSettlementDebtorsList() {
 
   try {
     const [unpaidRes, settleRes] = await Promise.all([
-      supabaseClient.from('transactions').select('customer_name, total').eq('status', 'Unpaid'),
+      supabaseClient.from('transactions').select('customer_name, total, paid_khr').eq('status', 'Unpaid'),
       supabaseClient.from('settlements').select('id, customer_name, balance_khr').order('id', { ascending: false })
     ]);
 
@@ -704,11 +710,14 @@ async function loadSettlementDebtorsList() {
     var settles = settleRes.data || [];
     var custMap = {};
 
-    // ១. បូកជើងទឹកដកថ្មីដែលមិនទាន់ទូទាត់ (Unpaid)
+    // ១. បូកជើងទឹកដកថ្មីដែលមិនទាន់ទូទាត់ (រួមទាំង Walk-in & ភ្ញៀវនៅកន្លែងមានឈ្មោះ ដោយដកប្រាក់បង់មុនចេញ)
     unpaids.forEach(function(u) {
       var cName = (u.customer_name || "").trim();
-      if (cName && cName !== "Walk-in") {
-        custMap[cName] = (custMap[cName] || 0) + parseFloat(u.total || 0);
+      if (cName) {
+        var remainUnpaid = Math.max(0, parseFloat(u.total || 0) - parseFloat(u.paid_khr || 0));
+        if (remainUnpaid > 0) {
+          custMap[cName] = (custMap[cName] || 0) + remainUnpaid;
+        }
       }
     });
 
@@ -716,7 +725,7 @@ async function loadSettlementDebtorsList() {
     var latestSeen = {};
     settles.forEach(function(s) {
       var cName = (s.customer_name || "").trim();
-      if (cName && cName !== "Walk-in" && !latestSeen[cName]) {
+      if (cName && !latestSeen[cName]) {
         latestSeen[cName] = true;
         var oldBal = parseFloat(s.balance_khr || 0);
         if (oldBal > 0) {
