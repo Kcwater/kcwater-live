@@ -4,7 +4,7 @@
   "description": "ប្រព័ន្ធគ្រប់គ្រងការលក់ ស្តុក ចំណាយ និងចាត់ចែងអ្នកដឹកជញ្ជូនរោងចក្រទឹក ខេ ស៊ី (ប៉ោយប៉ែត)",
   "id": "./pos.html",
   "start_url": "./pos.html",
-  "scope": "./",
+  "scope": "./pos.html",
   "display": "standalone",
   "orientation": "any",
   "background_color": "#15803d",
