@@ -2,6 +2,7 @@
   "name": "KC MART - ទឹកពិសា & ទំនិញទូទៅ",
   "short_name": "KC MART",
   "description": "សេវាដឹកជញ្ជូនរហ័សដល់មុខផ្ទះ ៣០-៤៥ នាទី៖ ទឹកពិសាបរិសុទ្ធ ខេ ស៊ី ស្បៀងអាហារ និងគ្រឿងទេសប្រចាំថ្ងៃ។",
+  "id": "./",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
@@ -10,10 +11,28 @@
   "theme_color": "#047857",
   "icons": [
     {
-      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' fill='%230284c7'/%3E%3Cpath d='M140 168 H180 L216 288 H354' fill='none' stroke='white' stroke-width='24' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M188 196 H382 L356 284 H214 Z' fill='white' stroke='white' stroke-width='8' stroke-linejoin='round'/%3E%3Ccircle cx='230' cy='346' r='22' fill='white'/%3E%3Ccircle cx='340' cy='346' r='22' fill='white'/%3E%3C/svg%3E",
-      "sizes": "192x192 512x512",
-      "type": "image/svg+xml",
-      "purpose": "any maskable"
+      "src": "./mart-icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./mart-icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "./mart-icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./mart-icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     }
   ]
 }
