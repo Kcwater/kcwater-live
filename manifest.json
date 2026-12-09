@@ -26,13 +26,17 @@
       "src": "./mart-icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
-      "purpose": "any"
+      "purpose": "maskable"
+    }
+  ],
+  "related_applications": [
+    {
+      "platform": "webapp",
+      "url": "https://kcwater-store.vercel.app/manifest.json"
     },
     {
-      "src": "./mart-icon-512.png",
-      "sizes": "512x512",
-      "type": "image/png",
-      "purpose": "maskable"
+      "platform": "webapp",
+      "url": "https://kcwater-live.vercel.app/manifest.json"
     }
   ]
 }
