@@ -1397,10 +1397,14 @@ function renderPOSModule() {
       }
     });
 
-    customerHeaderHTML = '<div class="card border-l-4 border-blue-500 p-3 sm:p-3.5 shadow-sm mb-3 bg-white">' +
+    customerHeaderHTML = '<div class="card border-l-4 border-blue-500 p-3 sm:p-3.5 shadow-sm mb-3 bg-white space-y-2">' +
       '<div>' +
         '<label class="text-[11px] font-bold text-gray-500 block mb-1"><i class="fas fa-user-tag text-blue-600 mr-1.5"></i>ជ្រើសរើសអតិថិជន / ម៉ូយ (ឬលក់នៅកន្លែង Walk-in)</label>' +
         '<select id="posCustSelect" onchange="onAdminPosCustomerChange(this.value)" class="w-full font-bold text-gray-800 border-2 border-blue-200 focus:border-blue-600 rounded-xl p-2.5 bg-white outline-none text-xs sm:text-sm shadow-2xs">' + custOptions + '</select>' +
+      '</div>' +
+      '<div id="posWalkinGuestNameWrap">' +
+        '<label class="text-[10.5px] font-bold text-slate-500 block mb-1"><i class="fas fa-pen text-emerald-600 mr-1"></i>ឈ្មោះភ្ញៀវនៅកន្លែង (ស្រេចចិត្ត — វាយឈ្មោះបើភ្ញៀវមានឈ្មោះ ឬសុំជំពាក់)</label>' +
+        '<input type="text" id="posWalkinGuestName" placeholder="ឧ៖ បង សុខ / ហាងកាហ្វេ... (ទុកទទេបើមិនដាក់ឈ្មោះ)" class="w-full font-bold text-slate-800 border border-slate-300 focus:border-emerald-600 rounded-xl p-2 bg-slate-50 focus:bg-white outline-none text-xs">' +
       '</div>' +
     '</div>' +
     '<div id="adminProxyModeNotice" class="hidden p-2.5 bg-blue-50 border-2 border-blue-400 rounded-2xl mb-3 text-xs font-bold text-blue-950 flex items-center justify-between shadow-2xs animate-in zoom-in duration-200">' +
@@ -1427,9 +1431,14 @@ function renderPOSModule() {
     '</div>';
 
   } else {
-    customerHeaderHTML = '<div class="card border-l-4 border-blue-600 bg-blue-50 p-3 mb-3 flex justify-between items-center">' +
-      '<b class="text-blue-900 text-xs sm:text-sm"><i class="fas fa-store mr-1.5"></i>លក់នៅកន្លែង (Walk-in)</b>' +
-      '<input type="hidden" id="posCustSelect" value="Walk-in">' +
+    customerHeaderHTML = '<div class="card border-l-4 border-blue-600 bg-blue-50 p-3 mb-3 space-y-2">' +
+      '<div class="flex justify-between items-center">' +
+        '<b class="text-blue-900 text-xs sm:text-sm"><i class="fas fa-store mr-1.5"></i>លក់នៅកន្លែង (Walk-in)</b>' +
+        '<input type="hidden" id="posCustSelect" value="Walk-in">' +
+      '</div>' +
+      '<div id="posWalkinGuestNameWrap">' +
+        '<input type="text" id="posWalkinGuestName" placeholder="📝 វាយឈ្មោះភ្ញៀវនៅកន្លែង (ស្រេចចិត្ត — បើភ្ញៀវមានឈ្មោះ ឬជំពាក់)" class="w-full font-bold text-slate-800 border border-blue-200 focus:border-blue-600 rounded-xl p-2 bg-white outline-none text-xs">' +
+      '</div>' +
     '</div>';
   }
   
@@ -1545,13 +1554,23 @@ async function onAdminPosCustomerChange(val) {
   var custObj = allCustomers.find(c => c.full_name === val);
   var isMonthly = (custObj && custObj.type === 'Monthly');
 
-  // បើជ្រើសរើសម៉ូយ បង្ហាញបដាដកជំនួស
+  // បើជ្រើសរើសម៉ូយ បង្ហាញបដាដកជំនួស និងលាក់ប្រអប់ឈ្មោះភ្ញៀវនៅកន្លែង
   if (notice && nameLabel) {
     if (!isWalkIn) {
       nameLabel.innerText = val + (isMonthly ? ' [ប្រចាំខែ - កុងត្រា]' : '');
       notice.classList.remove('hidden');
     } else {
       notice.classList.add('hidden');
+    }
+  }
+  var walkinWrap = document.getElementById('posWalkinGuestNameWrap');
+  var walkinInp = document.getElementById('posWalkinGuestName');
+  if (walkinWrap) {
+    if (isWalkIn) {
+      walkinWrap.classList.remove('hidden');
+    } else {
+      walkinWrap.classList.add('hidden');
+      if (walkinInp) walkinInp.value = "";
     }
   }
 
@@ -2478,6 +2497,18 @@ if (isMonthlyCustomer) {
   var isDebtWithdrawal = (!isWalkIn);
   var isAdmin = (currentUser && currentUser.role === 'Admin');
 
+  if (isWalkIn && !isDriverWithdraw) {
+    var walkinGuestEl = document.getElementById('posWalkinGuestName');
+    var typedGuestName = walkinGuestEl ? walkinGuestEl.value.trim() : '';
+    if (typedGuestName) {
+      custName = (typedGuestName.toLowerCase().indexOf('walk-in') !== -1)
+        ? typedGuestName
+        : (typedGuestName + ' (Walk-in)');
+    } else {
+      custName = 'Walk-in';
+    }
+  }
+
   var calc = getCartCalculations();
   var paid = isDebtWithdrawal ? 0 : parseFloat(document.getElementById('pK') ? document.getElementById('pK').value || 0 : 0);
   var status = ((isWalkIn && paid >= calc.finalTotal) || calc.finalTotal === 0) ? 'Paid' : 'Unpaid';
@@ -2651,6 +2682,7 @@ if (isMonthlyCustomer) {
     currentPosDiscount = { type: 'NONE', value: 0 };
     rC();
     if (document.getElementById('pK')) document.getElementById('pK').value = "";
+    if (document.getElementById('posWalkinGuestName')) document.getElementById('posWalkinGuestName').value = "";
     calcPOSChange();
 
     var successMsg = isDriverWithdraw ? ("បានកត់ត្រាការដកទឹកចូលគណនីមេ [" + custName + "] ជោគជ័យ!") : 
