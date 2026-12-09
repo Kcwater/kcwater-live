@@ -19,6 +19,13 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>KC WATER - ទឹកពិសាបរិសុទ្ធ ខេ ស៊ី (ប៉ោយប៉ែត)</title>
+  <script>
+    window.__deferredPwaPrompt = null;
+    window.addEventListener('beforeinstallprompt', function(e) {
+      e.preventDefault();
+      window.__deferredPwaPrompt = e;
+    });
+  </script>
 
  <!-- 📲 PWA & Standalone App Tags (គាំទ្រទាំង Android និង iPhone ១០០%) -->
   <link rel="manifest" href="manifest.json">
@@ -4428,7 +4435,7 @@ function shareViaNativeSheet() {
   
    <script>
     // 🧠 LOGIC គ្រប់គ្រងការដំឡើង APP (PWA ENGINE)
-    var deferredPwaPrompt = null;
+    var deferredPwaPrompt = window.__deferredPwaPrompt || null;
     var isAppInStandaloneMode = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
     var uaStr = (navigator.userAgent || navigator.vendor || window.opera || '').toLowerCase();
     var isIosDevice = /iphone|ipad|ipod/.test(uaStr);
@@ -4439,25 +4446,55 @@ function shareViaNativeSheet() {
       navigator.serviceWorker.register('./sw.js').catch(function() {});
     }
 
-    // 📲 ២. ចាប់យក Event ដំឡើងលើ Android & PC
+    if (isAppInStandaloneMode) {
+      try { localStorage.setItem('kc_mart_installed', '1'); } catch(e) {}
+    }
+
+    window.addEventListener('appinstalled', function() {
+      try { localStorage.setItem('kc_mart_installed', '1'); } catch(e) {}
+      var banner = document.getElementById('pwaInstallBanner');
+      if (banner) banner.classList.add('hidden');
+    });
+
+    // 📲 ២. ចាប់យក Event ដំឡើងលើ Android & PC (ទាំងមុន និងក្រោយទំព័រ Load ចប់)
     window.addEventListener('beforeinstallprompt', function(e) {
       e.preventDefault();
       deferredPwaPrompt = e;
+      window.__deferredPwaPrompt = e;
+      try { localStorage.removeItem('kc_mart_installed'); } catch(err) {}
       if (!isAppInStandaloneMode && !isInTelegramApp) {
         setTimeout(showPwaInstallBanner, 800);
       }
     });
 
-    // 📲 ៣. មុខងារបង្ហាញបដា (បង្ហាញជានិច្ចលើ Chrome & Safari បើមិនទាន់ដំឡើង)
-    function showPwaInstallBanner() {
+    // 📲 ៣. មុខងារបង្ហាញបដា (បង្ហាញពេលមិនទាន់ដំឡើង ហើយលាក់អូតូពេលដំឡើងរួច)
+    async function showPwaInstallBanner() {
       if (isAppInStandaloneMode || isInTelegramApp || window.__isMetaInApp) return;
       if (sessionStorage.getItem('kc_pwa_dismissed')) return;
+
+      if (!deferredPwaPrompt && 'getInstalledRelatedApps' in navigator) {
+        try {
+          var relatedApps = await navigator.getInstalledRelatedApps();
+          if (relatedApps && relatedApps.length > 0) {
+            localStorage.setItem('kc_mart_installed', '1');
+            var bHide = document.getElementById('pwaInstallBanner');
+            if (bHide) bHide.classList.add('hidden');
+            return;
+          } else {
+            localStorage.removeItem('kc_mart_installed');
+          }
+        } catch(err) {}
+      } else if (!deferredPwaPrompt) {
+        try {
+          if (localStorage.getItem('kc_mart_installed') === '1') return;
+        } catch(err) {}
+      }
+
       var banner = document.getElementById('pwaInstallBanner');
       if (banner) {
         banner.classList.remove('hidden');
       }
     }
-
     // ៤. ពេលភ្ញៀវចុចប៊ូតុង «ដំឡើង»
     function triggerPwaInstallAction() {
       if (isIosDevice) {
