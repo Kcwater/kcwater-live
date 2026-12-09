@@ -2,6 +2,7 @@
   "name": "KC WATER POS - ប្រព័ន្ធគ្រប់គ្រងរោងចក្រទឹក",
   "short_name": "KC POS",
   "description": "ប្រព័ន្ធគ្រប់គ្រងការលក់ ស្តុក ចំណាយ និងចាត់ចែងអ្នកដឹកជញ្ជូនរោងចក្រទឹក ខេ ស៊ី (ប៉ោយប៉ែត)",
+  "id": "./pos.html",
   "start_url": "./pos.html",
   "scope": "./",
   "display": "standalone",
@@ -10,10 +11,28 @@
   "theme_color": "#15803d",
   "icons": [
     {
-      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' fill='%2315803d'/%3E%3Cpath d='M256 125 C256 125 176 245 176 305 A80 80 0 0 0 336 305 C336 245 256 125 256 125 Z' fill='white'/%3E%3C/svg%3E",
-      "sizes": "192x192 512x512",
-      "type": "image/svg+xml",
-      "purpose": "any maskable"
+      "src": "./pos-icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./pos-icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "./pos-icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./pos-icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     }
   ]
 }
