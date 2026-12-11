@@ -38,7 +38,8 @@
   <script src="https://cdn.tailwindcss.com"></script>
   <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Battambang:wght@400;700;900&display=swap" rel="stylesheet">
@@ -279,37 +280,46 @@
   <!-- ៥. Modal ABA KHQR -->
   <div id="posKhqrModal" class="fixed inset-0 z-[5000] flex items-center justify-center p-4 hidden">
     <div class="absolute inset-0 bg-black/60 backdrop-blur-xs" onclick="closePOSKHQR()"></div>
-    <div class="bg-white rounded-3xl shadow-2xl z-10 w-full max-w-sm overflow-hidden p-6 space-y-3.5 text-center relative border">
+    <div class="bg-white rounded-3xl shadow-2xl z-10 w-full max-w-sm overflow-hidden p-5 space-y-3 text-center relative border">
       <div class="flex justify-between items-center border-b pb-2">
-        <div class="text-left"><h4 class="font-extrabold text-red-600 text-base"><i class="fas fa-qrcode"></i> ABA KHQR ផ្លូវការ</h4><p class="text-[10px] text-gray-500 font-bold">KEALY IENG</p></div>
+        <div class="text-left"><h4 class="font-extrabold text-red-600 text-base"><i class="fas fa-qrcode"></i> ABA KHQR ផ្លូវការ</h4><p id="posKhqrMerchantLabel" class="text-[10px] text-gray-500 font-bold">KC WATER KHQR</p></div>
         <button onclick="closePOSKHQR()" class="text-gray-400 hover:text-gray-600 text-xl font-bold">&times;</button>
       </div>
-      <div class="p-1 bg-gray-50 rounded-2xl border shadow-inner">
-        <img src="https://i.postimg.cc/DzHPhnmQ/photo-2026-09-06-20-44-57.jpg" class="w-56 mx-auto rounded-xl shadow-md border">
+      <div class="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-xl border text-xs font-bold">
+        <button type="button" id="btnPosKhqrCurr_KHR" onclick="switchPOSKhqrCurrency('KHR')" class="py-1.5 rounded-lg bg-blue-600 text-white shadow-xs transition">🇰🇭 QR រៀល (៛)</button>
+        <button type="button" id="btnPosKhqrCurr_USD" onclick="switchPOSKhqrCurrency('USD')" class="py-1.5 rounded-lg text-slate-600 hover:bg-white transition">💵 QR ដុល្លារ ($)</button>
+      </div>
+      <div class="p-2 bg-gray-50 rounded-2xl border shadow-inner">
+        <img id="posKhqrModalImg" src="https://i.postimg.cc/DzHPhnmQ/photo-2026-09-06-20-44-57.jpg" class="w-56 mx-auto rounded-xl shadow-md border bg-white p-1">
       </div>
       <div>
         <p class="text-xs text-gray-500 font-bold uppercase">ចំនួនទឹកប្រាក់ត្រូវទូទាត់</p>
         <h3 id="posKhqrAmountText" class="text-xl sm:text-2xl font-black text-green-700 mt-0.5">0 ៛</h3>
+        <p id="posKhqrSubHint" class="text-[10.5px] text-slate-500 font-bold mt-0.5"></p>
       </div>
       <button onclick="closePOSKHQR()" class="w-full py-2.5 bg-gray-200 hover:bg-gray-300 text-gray-700 font-bold rounded-xl text-xs active:scale-95 transition">រួចរាល់ (បិទ)</button>
     </div>
   </div>
 
   <!-- ៦. Modal វិក្កយបត្រ (លក់ POS & ទូទាត់លុយ) -->
-  <div id="posSaleReceiptModal" class="fixed inset-0 z-[5000] flex items-center justify-center p-4 hidden">
+  <div id="posSaleReceiptModal" class="fixed inset-0 z-[5000] flex items-center justify-center p-2 sm:p-4 hidden">
     <div class="absolute inset-0 bg-black/60 backdrop-blur-xs" onclick="closePOSReceiptModal()"></div>
-    <div class="bg-white rounded-3xl shadow-2xl z-10 w-full max-w-sm overflow-hidden p-5 space-y-3 text-center relative border">
-      <h3 class="font-extrabold text-green-800 text-base flex items-center justify-center gap-2">
+    <div class="bg-white rounded-3xl shadow-2xl z-10 w-full max-w-md max-h-[94dvh] flex flex-col overflow-hidden p-4 sm:p-5 space-y-2.5 text-center relative border">
+      <h3 class="font-extrabold text-green-800 text-base flex items-center justify-center gap-2 shrink-0">
         <i class="fas fa-check-circle text-green-600 text-xl"></i>ប្រតិបត្តិការជោគជ័យ!
       </h3>
-      <div class="max-h-72 overflow-y-auto rounded-2xl border p-1 bg-gray-50 shadow-inner">
+      <div id="posReceiptQrCurrencyBar" class="hidden grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-xl border text-[11px] font-bold shrink-0">
+        <button type="button" id="btnRecQrCurr_KHR" onclick="switchReceiptQrCurrency('KHR')" class="py-1.5 rounded-lg bg-blue-600 text-white shadow-xs transition">🇰🇭 QR រៀល (៛)</button>
+        <button type="button" id="btnRecQrCurr_USD" onclick="switchReceiptQrCurrency('USD')" class="py-1.5 rounded-lg text-slate-600 hover:bg-white transition">💵 QR ដុល្លារ ($)</button>
+      </div>
+      <div class="flex-1 min-h-[280px] max-h-[65dvh] overflow-y-auto rounded-2xl border p-1.5 bg-gray-50 shadow-inner">
         <img id="posModalReceiptImg" src="" class="w-full rounded-xl">
       </div>
-      <div class="grid grid-cols-2 gap-2 pt-1">
+      <div class="grid grid-cols-2 gap-2 pt-1 shrink-0">
         <button type="button" onclick="sharePOSReceiptImage()" class="py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold text-xs shadow flex items-center justify-center gap-1.5 active:scale-95 transition"><i class="fas fa-share-nodes"></i> ផ្ញើ Telegram</button>
         <button type="button" onclick="downloadPOSReceiptImage()" id="posModalReceiptDownloadBtn" class="py-2.5 bg-gray-800 hover:bg-gray-900 text-white rounded-xl font-bold text-xs shadow flex items-center justify-center gap-1.5 active:scale-95 transition"><i class="fas fa-download"></i> ទាញយក PNG</button>
       </div>
-      <button onclick="closePOSReceiptModal()" class="w-full py-2 bg-gray-200 hover:bg-gray-300 text-gray-700 font-bold rounded-xl text-xs active:scale-95 transition">បិទ (រួចរាល់)</button>
+      <button onclick="closePOSReceiptModal()" class="w-full py-2 bg-gray-200 hover:bg-gray-300 text-gray-700 font-bold rounded-xl text-xs active:scale-95 transition shrink-0">បិទ (រួចរាល់)</button>
     </div>
   </div>
 
@@ -319,8 +329,8 @@
   <!-- ==============================================
        📦 ការហៅ FILES JAVASCRIPT ដាច់ៗពីគ្នា (MODULAR SCRIPTS)
        ============================================== -->
-  <script src="pos-config.js"></script>
-  <script src="pos-core.js"></script>
+  <script src="pos-config.js?v=20261211e"></script>
+  <script src="pos-core.js?v=20261211e"></script>
   <script src="pos-settlement.js"></script>
   <script src="pos-orders.js"></script>
   <script src="pos-modules.js"></script>
