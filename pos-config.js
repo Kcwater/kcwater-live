@@ -266,6 +266,8 @@ function closeSidebar() {
 var exchangeRateUSD = 4100;
 var exchangeRateTHB = 115;
 var storeAbaQrCodeBase64 = "";
+var storeKhqrStringKHR = "";
+var storeKhqrStringUSD = "";
 
 async function loadSettingsAndTelegram() {
   try {
@@ -276,7 +278,9 @@ async function loadSettingsAndTelegram() {
         'Telegram_Alert_Status',
         'Exchange_Rate_USD',
         'Exchange_Rate_THB',
-        'Store_ABA_QR'
+        'Store_ABA_QR',
+        'Store_ABA_KHQR_KHR',
+        'Store_ABA_KHQR_USD'
       ]);
 
     if (data) {
@@ -284,11 +288,13 @@ async function loadSettingsAndTelegram() {
         if (r.key === 'Telegram_Alert_Status') telegramConfig.status = String(r.value || 'ON').toUpperCase();
         if (r.key === 'Exchange_Rate_USD') exchangeRateUSD = parseFloat(r.value) || 4100;
         if (r.key === 'Exchange_Rate_THB') exchangeRateTHB = parseFloat(r.value) || 115;
+        if (r.key === 'Store_ABA_KHQR_KHR') storeKhqrStringKHR = String(r.value || '').trim();
+        if (r.key === 'Store_ABA_KHQR_USD') storeKhqrStringUSD = String(r.value || '').trim();
 
         // 📱 ទាញយករូប ABA KHQR មកដាក់លើផ្ទាំងស្កេនលុយ POS និងសំណើម៉ូយភ្លាមៗ
         if (r.key === 'Store_ABA_QR' && r.value && r.value.trim()) {
           storeAbaQrCodeBase64 = r.value.trim();
-          var posModalQrImg = document.querySelector('#posKhqrModal img');
+          var posModalQrImg = document.getElementById('posKhqrModalImg') || document.querySelector('#posKhqrModal img');
           if (posModalQrImg) posModalQrImg.src = storeAbaQrCodeBase64;
           var custModalQrImg = document.querySelector('#custQrSection img');
           if (custModalQrImg) custModalQrImg.src = storeAbaQrCodeBase64;
@@ -300,6 +306,291 @@ async function loadSettingsAndTelegram() {
   }
 }
 
+// ==========================================================================
+// 🏦 ម៉ាស៊ីនបង្កើត & អាន BAKONG / ABA KHQR តាមចំនួនទឹកប្រាក់ (Dynamic KHQR Engine)
+// ==========================================================================
+function kcKhqrCrc16(str) {
+  var bytes = new TextEncoder().encode(str);
+  var crc = 0xFFFF;
+  for (var i = 0; i < bytes.length; i++) {
+    crc ^= (bytes[i] << 8);
+    for (var b = 0; b < 8; b++) {
+      if (crc & 0x8000) crc = ((crc << 1) ^ 0x1021) & 0xFFFF;
+      else crc = (crc << 1) & 0xFFFF;
+    }
+  }
+  return crc.toString(16).toUpperCase().padStart(4, '0');
+}
+
+function kcKhqrTlv(tag, val) {
+  var v = String(val || '');
+  var byteLen = new TextEncoder().encode(v).length;
+  return tag + String(byteLen).padStart(2, '0') + v;
+}
+
+function kcParseEmvTlv(rawStr) {
+  var map = {};
+  var order = [];
+  if (!rawStr) return { map: map, order: order };
+  var s = String(rawStr).trim();
+  var idx = 0;
+  while (idx + 4 <= s.length) {
+    var tag = s.substring(idx, idx + 2);
+    var len = parseInt(s.substring(idx + 2, idx + 4), 10);
+    if (isNaN(len) || len < 0 || idx + 4 + len > s.length) break;
+    var val = s.substring(idx + 4, idx + 4 + len);
+    map[tag] = val;
+    if (order.indexOf(tag) === -1) order.push(tag);
+    idx += 4 + len;
+  }
+  return { map: map, order: order };
+}
+
+function kcInspectKhqr(rawStr) {
+  var s = String(rawStr || '').trim();
+  if (!s.startsWith('000201')) return null;
+  var parsed = kcParseEmvTlv(s);
+  if (!parsed.map['29'] && !parsed.map['30']) return null;
+  var acctInfo = kcParseEmvTlv(parsed.map['29'] || parsed.map['30'] || '');
+  return {
+    valid: true,
+    merchantName: parsed.map['59'] || 'KC WATER',
+    merchantCity: parsed.map['60'] || 'Poipet',
+    currencyCode: parsed.map['53'] || '116',
+    bakongId: acctInfo.map['00'] || ''
+  };
+}
+
+function kcDecodeKhqrFromImageElement(img) {
+  if (typeof window.jsQR !== 'function' || !img) return '';
+  var nw = img.naturalWidth || img.width || 0;
+  var nh = img.naturalHeight || img.height || 0;
+  if (!nw || !nh) return '';
+
+  function scanRegion(sx, sy, sw, sh, maxOut) {
+    var scale = Math.min(1, maxOut / Math.max(sw, sh));
+    var cw = Math.max(1, Math.round(sw * scale));
+    var ch = Math.max(1, Math.round(sh * scale));
+    var cv = document.createElement('canvas');
+    cv.width = cw;
+    cv.height = ch;
+    var cx = cv.getContext('2d');
+    cx.fillStyle = '#ffffff';
+    cx.fillRect(0, 0, cw, ch);
+    cx.drawImage(img, sx, sy, sw, sh, 0, 0, cw, ch);
+    var imgData = cx.getImageData(0, 0, cw, ch);
+    var res = window.jsQR(imgData.data, cw, ch, { inversionAttempts: 'attemptBoth' });
+    return (res && res.data) ? String(res.data).trim() : '';
+  }
+
+  var found = scanRegion(0, 0, nw, nh, 1100);
+  if (found && kcInspectKhqr(found)) return found;
+
+  // សាកកាត់ស្កេនផ្នែកកណ្តាល (ករណីរូប QR ABA មានស៊ុមធំជុំវិញ)
+  var padX = Math.round(nw * 0.12);
+  var padY = Math.round(nh * 0.15);
+  var foundCrop = scanRegion(padX, padY, Math.max(10, nw - padX * 2), Math.max(10, nh - padY * 2), 1000);
+  if (foundCrop && kcInspectKhqr(foundCrop)) return foundCrop;
+
+  return found || foundCrop || '';
+}
+
+function kcGenerateQrPngDataUrl(text, sizePx) {
+  if (!text || typeof window.qrcode !== 'function') return '';
+  try {
+    var qr = window.qrcode(0, 'M');
+    qr.addData(text, 'Byte');
+    qr.make();
+    return qr.createDataURL(6, 16);
+  } catch(e) {
+    return '';
+  }
+}
+
+function kcGenerateQrTableHtml(text, targetPx) {
+  if (!text || typeof window.qrcode !== 'function') return '';
+  try {
+    var qr = window.qrcode(0, 'M');
+    qr.addData(text, 'Byte');
+    qr.make();
+    var count = qr.getModuleCount();
+    var cell = Math.max(2, Math.floor((targetPx || 148) / count));
+    var totalPx = cell * count;
+    var html = '<table cellpadding="0" cellspacing="0" style="border-collapse:collapse;border-spacing:0;table-layout:fixed;width:' + totalPx + 'px;height:' + totalPx + 'px;margin:0 auto;padding:0;border:0;font-size:0;line-height:0;background:#ffffff;">';
+    for (var r = 0; r < count; r++) {
+      html += '<tr style="height:' + cell + 'px;font-size:0;line-height:0;">';
+      for (var c = 0; c < count; c++) {
+        var bg = qr.isDark(r, c) ? '#0f172a' : '#ffffff';
+        html += '<td style="width:' + cell + 'px;height:' + cell + 'px;padding:0;margin:0;border:0;font-size:0;line-height:0;background:' + bg + ';"></td>';
+      }
+      html += '</tr>';
+    }
+    html += '</table>';
+    return html;
+  } catch(e) {
+    return '';
+  }
+}
+function kcDrawQrOnCanvasSlot(canvas, boxEl, slotEl, khqrText) {
+  if (!canvas || !boxEl || !slotEl || !khqrText || typeof window.qrcode !== 'function') return;
+  try {
+    var boxRect = boxEl.getBoundingClientRect();
+    var slotRect = slotEl.getBoundingClientRect();
+    if (!boxRect.width || !boxRect.height || !slotRect.width || !slotRect.height) return;
+
+    var scaleX = canvas.width / boxRect.width;
+    var scaleY = canvas.height / boxRect.height;
+
+    var slotX = (slotRect.left - boxRect.left) * scaleX;
+    var slotY = (slotRect.top - boxRect.top) * scaleY;
+    var slotW = slotRect.width * scaleX;
+    var slotH = slotRect.height * scaleY;
+
+    var qr = window.qrcode(0, 'H');
+    qr.addData(khqrText, 'Byte');
+    qr.make();
+    var count = qr.getModuleCount();
+
+    var side = Math.min(slotW, slotH);
+    var pad = Math.max(6, Math.round(side * 0.04));
+    var qrSide = side - pad * 2;
+    var cell = qrSide / count;
+    var startX = slotX + (slotW - qrSide) / 2;
+    var startY = slotY + (slotH - qrSide) / 2;
+
+    var ctx = canvas.getContext('2d');
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(slotX, slotY, slotW, slotH);
+    ctx.fillStyle = '#0f172a';
+    for (var r = 0; r < count; r++) {
+      for (var c = 0; c < count; c++) {
+        if (qr.isDark(r, c)) {
+          var x1 = Math.floor(startX + c * cell);
+          var y1 = Math.floor(startY + r * cell);
+          var x2 = Math.ceil(startX + (c + 1) * cell);
+          var y2 = Math.ceil(startY + (r + 1) * cell);
+          ctx.fillRect(x1, y1, x2 - x1, y2 - y1);
+        }
+      }
+    }
+
+    // 🏦 គូររូបសញ្ញា KHQR ពណ៌ក្រហម (៛ / $) ចំកណ្តាល QR ដូចកាតធនាគារផ្លូវការ
+    var isUsd = false;
+    try {
+      if (typeof kcParseEmvTlv === 'function') {
+        isUsd = (kcParseEmvTlv(khqrText).map['53'] === '840');
+      } else {
+        isUsd = (String(khqrText).indexOf('5303840') !== -1);
+      }
+    } catch(parseErr) {}
+
+    var cx = slotX + slotW / 2;
+    var cy = slotY + slotH / 2;
+    var haloR = Math.round(qrSide * 0.105);
+    var badgeR = Math.round(haloR * 0.80);
+
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(cx, cy, haloR, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#e21f26';
+    ctx.beginPath();
+    ctx.arc(cx, cy, badgeR, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = Math.max(2, Math.round(badgeR * 0.11));
+    ctx.beginPath();
+    ctx.arc(cx, cy, Math.round(badgeR * 0.72), 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold ' + Math.round(badgeR * 0.95) + 'px "Battambang", Arial, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(isUsd ? '$' : '៛', cx, cy + Math.round(badgeR * 0.05));
+
+    ctx.restore();
+  } catch(e) {
+    console.warn("QR canvas stamp error:", e);
+  }
+}
+
+function kcBuildDynamicKhqr(currency, amountKhr, billRef, validDays) {
+  var curr = (currency === 'USD') ? 'USD' : 'KHR';
+  var baseStr = (curr === 'USD') ? (storeKhqrStringUSD || storeKhqrStringKHR) : (storeKhqrStringKHR || storeKhqrStringUSD);
+  if (!baseStr || !kcInspectKhqr(baseStr)) return null;
+
+  var rateU = (typeof exchangeRateUSD !== 'undefined' && exchangeRateUSD > 0) ? exchangeRateUSD : 4100;
+  var amtKhrNum = Math.round(Math.max(0, Number(amountKhr || 0)));
+  if (amtKhrNum <= 0) return null;
+
+  var amtDisplay = '';
+  var amtTagVal = '';
+  if (curr === 'USD') {
+    var usdVal = Number((amtKhrNum / rateU).toFixed(2));
+    if (usdVal <= 0) return null;
+    amtTagVal = String(usdVal);
+    amtDisplay = '$ ' + usdVal.toFixed(2);
+  } else {
+    amtTagVal = String(amtKhrNum);
+    amtDisplay = '៛ ' + amtKhrNum.toLocaleString();
+  }
+
+  var parsed = kcParseEmvTlv(baseStr);
+  var out = '';
+  out += kcKhqrTlv('00', '01');
+  out += kcKhqrTlv('01', '12');
+
+  // រក្សាទុកព័ត៌មានគណនីធនាគារ (Tag 26-51) ពី QR ដើមទាំងស្រុង
+  parsed.order.forEach(function(tag) {
+    var num = parseInt(tag, 10);
+    if (num >= 26 && num <= 51 && parsed.map[tag]) {
+      out += kcKhqrTlv(tag, parsed.map[tag]);
+    }
+  });
+
+  out += kcKhqrTlv('52', parsed.map['52'] || '5999');
+  out += kcKhqrTlv('53', curr === 'USD' ? '840' : '116');
+  out += kcKhqrTlv('54', amtTagVal);
+  out += kcKhqrTlv('58', parsed.map['58'] || 'KH');
+  out += kcKhqrTlv('59', parsed.map['59'] || 'KC WATER');
+  out += kcKhqrTlv('60', parsed.map['60'] || 'Poipet');
+
+  if (billRef) {
+    var cleanRef = String(billRef).replace(/[^A-Za-z0-9\-_]/g, '').substring(0, 25);
+    if (cleanRef) out += kcKhqrTlv('62', kcKhqrTlv('01', cleanRef));
+  }
+
+  // ⏳ កំណត់អាយុ Dynamic KHQR គិតចាប់ពីវិនាទីបង្កើតវិក្កយបត្រនេះ (លំនាំដើម ៣៦៥ ថ្ងៃ)
+  var days = (validDays && validDays > 0) ? validDays : 365;
+  var nowMs = Date.now();
+  var expMs = nowMs + Math.round(days * 86400000);
+  out += kcKhqrTlv('99', kcKhqrTlv('00', String(nowMs)) + kcKhqrTlv('01', String(expMs)));
+
+  var payloadWithCrcTag = out + '6304';
+  var fullKhqr = payloadWithCrcTag + kcKhqrCrc16(payloadWithCrcTag);
+  var qrDataUrl = kcGenerateQrPngDataUrl(fullKhqr, 280);
+  var qrTableHtml = kcGenerateQrTableHtml(fullKhqr, 148);
+  var qrTableHtmlSm = kcGenerateQrTableHtml(fullKhqr, 108);
+  if (!qrDataUrl && !qrTableHtml) return null;
+
+  return {
+    khqr: fullKhqr,
+    qrDataUrl: qrDataUrl,
+    qrTableHtml: qrTableHtml,
+    qrTableHtmlSm: qrTableHtmlSm,
+    currency: curr,
+    amountStr: amtTagVal,
+    amountDisplay: amtDisplay,
+    amountKhr: amtKhrNum,
+    merchantName: parsed.map['59'] || 'KC WATER',
+    validDays: days
+  };
+}
 // 📲 មុខងារផ្ញើសារដំណឹង Telegram (សុវត្ថិភាពខ្ពស់ ការពារកុំឱ្យគាំង និងដាស់តឿនតាម kcAlert)
 async function sendTelegramAlert(message, customChatId) {
   if (telegramConfig.status === 'OFF') return;
