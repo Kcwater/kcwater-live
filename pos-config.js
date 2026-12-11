@@ -398,12 +398,80 @@ function kcDecodeKhqrFromImageElement(img) {
 function kcGenerateQrPngDataUrl(text, sizePx) {
   if (!text || typeof window.qrcode !== 'function') return '';
   try {
-    var qr = window.qrcode(0, 'M');
+    var qr = window.qrcode(0, 'H');
     qr.addData(text, 'Byte');
     qr.make();
-    return qr.createDataURL(6, 16);
+    var count = qr.getModuleCount();
+    var s = Math.max(360, sizePx || 380);
+    var pad = Math.round(s * 0.04);
+    var qrSide = s - pad * 2;
+    var cv = document.createElement('canvas');
+    cv.width = s;
+    cv.height = s;
+    var ctx = cv.getContext('2d');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, s, s);
+
+    var cell = qrSide / count;
+    ctx.fillStyle = '#0f172a';
+    for (var r = 0; r < count; r++) {
+      for (var c = 0; c < count; c++) {
+        if (qr.isDark(r, c)) {
+          var x1 = Math.floor(pad + c * cell);
+          var y1 = Math.floor(pad + r * cell);
+          var x2 = Math.ceil(pad + (c + 1) * cell);
+          var y2 = Math.ceil(pad + (r + 1) * cell);
+          ctx.fillRect(x1, y1, x2 - x1, y2 - y1);
+        }
+      }
+    }
+
+    var isUsd = false;
+    try {
+      if (typeof kcParseEmvTlv === 'function') {
+        isUsd = (kcParseEmvTlv(text).map['53'] === '840');
+      } else {
+        isUsd = (String(text).indexOf('5303840') !== -1);
+      }
+    } catch(pe) {}
+
+    var cx = s / 2;
+    var cy = s / 2;
+    var haloR = Math.round(qrSide * 0.105);
+    var badgeR = Math.round(haloR * 0.80);
+
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(cx, cy, haloR, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#e21f26';
+    ctx.beginPath();
+    ctx.arc(cx, cy, badgeR, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = Math.max(2, Math.round(badgeR * 0.11));
+    ctx.beginPath();
+    ctx.arc(cx, cy, Math.round(badgeR * 0.72), 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold ' + Math.round(badgeR * 0.95) + 'px "Battambang", Arial, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(isUsd ? '$' : '៛', cx, cy + Math.round(badgeR * 0.05));
+
+    return cv.toDataURL('image/png');
   } catch(e) {
-    return '';
+    try {
+      var qrFb = window.qrcode(0, 'M');
+      qrFb.addData(text, 'Byte');
+      qrFb.make();
+      return qrFb.createDataURL(6, 16);
+    } catch(e2) {
+      return '';
+    }
   }
 }
 
