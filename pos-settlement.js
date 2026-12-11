@@ -318,13 +318,25 @@ function setQuickCashBill(amt) {
 }
 
 function openSplitAbaQrModal() {
-  var scanVal = parseFloat(document.getElementById('splitKhrScan') ? document.getElementById('splitKhrScan').value || 0 : 0);
-  if (scanVal <= 0) {
+  var scanVal = Math.round(parseFloat(document.getElementById('splitKhrScan') ? document.getElementById('splitKhrScan').value || 0 : 0));
+  if (isNaN(scanVal) || scanVal <= 0) {
     showToast("មិនមានទឹកប្រាក់ត្រូវស្កេន ABA ឡើយ!", "info");
     return;
   }
-  document.getElementById('posKhqrAmountText').innerText = "៛ " + scanVal.toLocaleString();
-  document.getElementById('posKhqrModal').classList.remove('hidden');
+  if (typeof activePosKhqrAmountKhr !== 'undefined') {
+    activePosKhqrAmountKhr = scanVal;
+  }
+  if (typeof switchPOSKhqrCurrency === 'function') {
+    switchPOSKhqrCurrency('KHR');
+  } else {
+    var amtEl = document.getElementById('posKhqrAmountText');
+    if (amtEl) amtEl.innerText = "៛ " + scanVal.toLocaleString();
+  }
+  var qrModal = document.getElementById('posKhqrModal');
+  if (qrModal) {
+    qrModal.style.zIndex = '7800';
+    qrModal.classList.remove('hidden');
+  }
 }
 
 // ==========================================
