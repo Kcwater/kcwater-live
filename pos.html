@@ -278,26 +278,47 @@
   </div>
 
   <!-- ៥. Modal ABA KHQR -->
-  <div id="posKhqrModal" class="fixed inset-0 z-[5000] flex items-center justify-center p-4 hidden">
-    <div class="absolute inset-0 bg-black/60 backdrop-blur-xs" onclick="closePOSKHQR()"></div>
-    <div class="bg-white rounded-3xl shadow-2xl z-10 w-full max-w-sm overflow-hidden p-5 space-y-3 text-center relative border">
-      <div class="flex justify-between items-center border-b pb-2">
-        <div class="text-left"><h4 class="font-extrabold text-red-600 text-base"><i class="fas fa-qrcode"></i> ABA KHQR ផ្លូវការ</h4><p id="posKhqrMerchantLabel" class="text-[10px] text-gray-500 font-bold">KC WATER KHQR</p></div>
-        <button onclick="closePOSKHQR()" class="text-gray-400 hover:text-gray-600 text-xl font-bold">&times;</button>
+  <div id="posKhqrModal" class="fixed inset-0 z-[5000] flex items-center justify-center p-3 sm:p-4 hidden">
+    <div class="absolute inset-0 bg-black/65 backdrop-blur-xs" onclick="closePOSKHQR()"></div>
+    <div class="bg-slate-100 rounded-3xl shadow-2xl z-10 w-full max-w-sm max-h-[94dvh] overflow-y-auto text-center relative border border-slate-200 flex flex-col">
+      <div class="bg-[#0b3b5b] h-2.5 w-full shrink-0"></div>
+      <button type="button" onclick="closePOSKHQR()" class="absolute top-4 right-3.5 w-8 h-8 rounded-full bg-white text-slate-400 hover:text-slate-700 text-lg font-bold flex items-center justify-center shadow-xs z-10">&times;</button>
+
+      <div class="p-4 sm:p-5 space-y-3">
+        <div class="font-black text-xl tracking-wide text-[#0b3b5b]" style="font-family: Arial, sans-serif;">
+          ABA<span class="text-[#e21f26]">'</span> QR
+        </div>
+
+        <div class="grid grid-cols-2 gap-1 p-1 bg-white rounded-xl border text-xs font-bold shadow-2xs">
+          <button type="button" id="btnPosKhqrCurr_KHR" onclick="switchPOSKhqrCurrency('KHR')" class="py-1.5 rounded-lg bg-blue-600 text-white shadow-xs transition">🇰🇭 QR រៀល (៛)</button>
+          <button type="button" id="btnPosKhqrCurr_USD" onclick="switchPOSKhqrCurrency('USD')" class="py-1.5 rounded-lg text-slate-600 hover:bg-slate-50 transition">💵 QR ដុល្លារ ($)</button>
+        </div>
+
+        <!-- 💳 កាត KHQR ស្តង់ដារ ABA -->
+        <div class="w-full max-w-[270px] mx-auto bg-white rounded-2xl overflow-hidden shadow-lg border border-slate-200">
+          <div class="bg-[#e21f26] text-white py-2 text-center font-black text-base tracking-[0.18em]" style="font-family: Arial, sans-serif;">
+            KHQR
+          </div>
+          <div class="relative px-4 pt-2.5 pb-2 text-left border-b-2 border-dashed border-slate-200 bg-white">
+            <div style="position:absolute; top:0; right:0; width:0; height:0; border-top:18px solid #e21f26; border-left:18px solid transparent;"></div>
+            <p id="posKhqrMerchantLabel" class="text-[11px] font-bold text-slate-700 uppercase tracking-wide">KC WATER KHQR</p>
+            <h3 id="posKhqrAmountText" class="text-xl sm:text-2xl font-black text-green-700 mt-0.5">0 ៛</h3>
+          </div>
+          <div class="p-3 bg-white flex items-center justify-center">
+            <img id="posKhqrModalImg" src="https://i.postimg.cc/DzHPhnmQ/photo-2026-09-06-20-44-57.jpg" class="w-48 h-48 mx-auto object-contain">
+          </div>
+        </div>
+
+        <p id="posKhqrSubHint" class="text-[10.5px] text-slate-600 font-bold"></p>
+
+        <button type="button" onclick="closePOSKHQR()" class="w-full py-2.5 bg-white hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-xs border border-slate-200 shadow-2xs active:scale-95 transition">រួចរាល់ (បិទ)</button>
       </div>
-      <div class="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-xl border text-xs font-bold">
-        <button type="button" id="btnPosKhqrCurr_KHR" onclick="switchPOSKhqrCurrency('KHR')" class="py-1.5 rounded-lg bg-blue-600 text-white shadow-xs transition">🇰🇭 QR រៀល (៛)</button>
-        <button type="button" id="btnPosKhqrCurr_USD" onclick="switchPOSKhqrCurrency('USD')" class="py-1.5 rounded-lg text-slate-600 hover:bg-white transition">💵 QR ដុល្លារ ($)</button>
+
+      <div class="bg-[#0b3b5b] text-white py-2 px-3 text-[10.5px] font-black tracking-wider flex items-center justify-center gap-2 shrink-0" style="font-family: Arial, sans-serif;">
+        <span>ABA<span class="text-[#e21f26]">'</span> BANK</span>
+        <span class="opacity-40">|</span>
+        <span class="text-[9px] font-bold opacity-85" style="font-family: 'Battambang', sans-serif;">KHQR ផ្លូវការ</span>
       </div>
-      <div class="p-2 bg-gray-50 rounded-2xl border shadow-inner">
-        <img id="posKhqrModalImg" src="https://i.postimg.cc/DzHPhnmQ/photo-2026-09-06-20-44-57.jpg" class="w-56 mx-auto rounded-xl shadow-md border bg-white p-1">
-      </div>
-      <div>
-        <p class="text-xs text-gray-500 font-bold uppercase">ចំនួនទឹកប្រាក់ត្រូវទូទាត់</p>
-        <h3 id="posKhqrAmountText" class="text-xl sm:text-2xl font-black text-green-700 mt-0.5">0 ៛</h3>
-        <p id="posKhqrSubHint" class="text-[10.5px] text-slate-500 font-bold mt-0.5"></p>
-      </div>
-      <button onclick="closePOSKHQR()" class="w-full py-2.5 bg-gray-200 hover:bg-gray-300 text-gray-700 font-bold rounded-xl text-xs active:scale-95 transition">រួចរាល់ (បិទ)</button>
     </div>
   </div>
 
@@ -329,9 +350,9 @@
   <!-- ==============================================
        📦 ការហៅ FILES JAVASCRIPT ដាច់ៗពីគ្នា (MODULAR SCRIPTS)
        ============================================== -->
-  <script src="pos-config.js?v=20261211e"></script>
-  <script src="pos-core.js?v=20261211e"></script>
-  <script src="pos-settlement.js"></script>
+  <script src="pos-config.js?v=20261211g"></script>
+  <script src="pos-core.js?v=20261211g"></script>
+  <script src="pos-settlement.js?v=20261211g"></script>
   <script src="pos-orders.js"></script>
   <script src="pos-modules.js"></script>
   <script src="pos-reports.js"></script>
