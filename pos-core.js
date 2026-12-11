@@ -2413,21 +2413,77 @@ function setPosPaymentMethod(mode) {
   }
 }
 
+var activePosKhqrAmountKhr = 0;
+var activePosKhqrCurr = 'KHR';
+
 function openPOSKHQR() {
   var calc = getCartCalculations();
   if (calc.finalTotal === 0) { showToast("សូមជ្រើសរើសទំនិញក្នុងកន្ត្រកជាមុនសិន!", "error"); return; }
-  document.getElementById('posKhqrAmountText').innerText = "៛ " + calc.finalTotal.toLocaleString();
+  activePosKhqrAmountKhr = Math.round(calc.finalTotal);
+  switchPOSKhqrCurrency('KHR');
   document.getElementById('posKhqrModal').classList.remove('hidden');
+}
+
+function switchPOSKhqrCurrency(curr) {
+  activePosKhqrCurr = (curr === 'USD') ? 'USD' : 'KHR';
+  var btnKhr = document.getElementById('btnPosKhqrCurr_KHR');
+  var btnUsd = document.getElementById('btnPosKhqrCurr_USD');
+  if (btnKhr) {
+    btnKhr.className = (activePosKhqrCurr === 'KHR')
+      ? "py-1.5 rounded-lg bg-blue-600 text-white shadow-xs transition"
+      : "py-1.5 rounded-lg text-slate-600 hover:bg-white transition";
+  }
+  if (btnUsd) {
+    btnUsd.className = (activePosKhqrCurr === 'USD')
+      ? "py-1.5 rounded-lg bg-emerald-600 text-white shadow-xs transition"
+      : "py-1.5 rounded-lg text-slate-600 hover:bg-white transition";
+  }
+
+  var amtKhr = Math.round(activePosKhqrAmountKhr || 0);
+  var rateU = (typeof exchangeRateUSD !== 'undefined' && exchangeRateUSD > 0) ? exchangeRateUSD : 4100;
+  var amtEl = document.getElementById('posKhqrAmountText');
+  var imgEl = document.getElementById('posKhqrModalImg') || document.querySelector('#posKhqrModal img');
+  var merchEl = document.getElementById('posKhqrMerchantLabel');
+  var hintEl = document.getElementById('posKhqrSubHint');
+
+  var dyn = (typeof kcBuildDynamicKhqr === 'function')
+    ? kcBuildDynamicKhqr(activePosKhqrCurr, amtKhr, 'POS-' + String(Date.now()).slice(-6), 7)
+    : null;
+
+  if (dyn) {
+    if (imgEl) imgEl.src = dyn.qrDataUrl;
+    if (merchEl) merchEl.innerText = dyn.merchantName;
+    if (amtEl) {
+      amtEl.innerText = dyn.amountDisplay;
+      amtEl.className = 'text-xl sm:text-2xl font-black mt-0.5 ' + (activePosKhqrCurr === 'USD' ? 'text-blue-700' : 'text-green-700');
+    }
+    if (hintEl) {
+      var altText = (activePosKhqrCurr === 'USD')
+        ? ('≈ ៛ ' + amtKhr.toLocaleString())
+        : ('≈ $ ' + (amtKhr / rateU).toFixed(2));
+      hintEl.innerText = '✅ QR កំណត់ចំនួនលុយអូតូ (' + altText + ')';
+      hintEl.className = 'text-[10.5px] text-emerald-700 font-bold mt-0.5';
+    }
+  } else {
+    if (imgEl) imgEl.src = (typeof storeAbaQrCodeBase64 !== 'undefined' && storeAbaQrCodeBase64) ? storeAbaQrCodeBase64 : 'https://i.postimg.cc/DzHPhnmQ/photo-2026-09-06-20-44-57.jpg';
+    if (amtEl) {
+      amtEl.innerText = (activePosKhqrCurr === 'USD') ? ('$ ' + (amtKhr / rateU).toFixed(2)) : ('៛ ' + amtKhr.toLocaleString());
+      amtEl.className = 'text-xl sm:text-2xl font-black mt-0.5 ' + (activePosKhqrCurr === 'USD' ? 'text-blue-700' : 'text-green-700');
+    }
+    if (hintEl) {
+      hintEl.innerText = '💡 សូមរើសរូប QR ABA ក្នុង Settings ដើម្បីចេញលេខទឹកប្រាក់អូតូ';
+      hintEl.className = 'text-[10px] text-amber-700 font-bold mt-0.5';
+    }
+  }
 }
 
 function closePOSKHQR() { 
   var qrModal = document.getElementById('posKhqrModal');
   if (qrModal) {
     qrModal.classList.add('hidden'); 
-    qrModal.style.zIndex = ''; // 👈 Reset z-index មកធម្មតាវិញ
+    qrModal.style.zIndex = '';
   }
 }
-
 // 💾 ៤. រក្សាទុកការលក់ (SUBMIT SALE & ADMIN PROXY WITHDRAWAL)
 var isSubmittingSaleLock = false;
 
@@ -2719,7 +2775,26 @@ if (isMonthlyCustomer) {
 // 🧾 បង្កើតរូបវិក្កយបត្រ (RECEIPT GENERATOR)
 // បូកសរុបបញ្ចូលគ្នាតាមមុខទំនិញស្វ័យប្រវត្ត & គាំទ្រទាញយកលើទូរស័ព្ទ ១០០%
 // ==========================================
-function generateReceiptImage(tid, cust, total, paid, items, titleText, discountAmount) {
+var lastReceiptRenderArgs = null;
+
+function switchReceiptQrCurrency(curr) {
+  if (!lastReceiptRenderArgs) return;
+  var a = lastReceiptRenderArgs;
+  generateReceiptImage(a.tid, a.cust, a.total, a.paid, a.items, a.titleText, a.discountAmount, curr);
+}
+
+function generateReceiptImage(tid, cust, total, paid, items, titleText, discountAmount, qrCurrOverride) {
+  lastReceiptRenderArgs = {
+    tid: tid,
+    cust: cust,
+    total: total,
+    paid: paid,
+    items: items,
+    titleText: titleText,
+    discountAmount: discountAmount
+  };
+
+  var qrCurr = (qrCurrOverride === 'USD') ? 'USD' : 'KHR';
   var dateStr = new Date().toLocaleString('km-KH', {
     timeZone: 'Asia/Phnom_Penh',
     year: 'numeric',
@@ -2733,11 +2808,11 @@ function generateReceiptImage(tid, cust, total, paid, items, titleText, discount
   discountAmount = parseFloat(discountAmount || 0);
 
   var isPaidComplete = (paid >= total && total > 0);
+  var remainingDue = Math.max(0, Math.round(total - Math.max(0, paid)));
   var statusBadgeText = isPaidComplete ? 
     '<span style="color:#15803d; font-weight:bold;">ទូទាត់រួចរាល់ (បង់ប្រាក់គ្រប់ចំនួន)</span>' : 
     (total === 0 ? '<span style="color:#15803d; font-weight:bold;">ឥតគិតថ្លៃ (Free)</span>' : '<span style="color:#c2410c; font-weight:bold;">កត់ត្រាជំពាក់ (Unpaid)</span>');
 
-  // 📦 ១. បូកសរុបបញ្ចូលគ្នាតាមមុខទំនិញនីមួយៗ (Group & Sum by Product)
   var groupedMap = {};
   var specialRows = [];
   var prodQtyMap = {};
@@ -2760,7 +2835,6 @@ function generateReceiptImage(tid, cust, total, paid, items, titleText, discount
         currency: pCurr
       });
     } else {
-      // បូកបញ្ចូលគ្នាតាមឈ្មោះទំនិញ និងតម្លៃរាយ
       var groupKey = pName + '___' + pPrice;
       if (!groupedMap[groupKey]) {
         groupedMap[groupKey] = {
@@ -2779,7 +2853,6 @@ function generateReceiptImage(tid, cust, total, paid, items, titleText, discount
     }
   });
 
-  // រួមបញ្ចូលទំនិញដែលបានបូកសរុប + ជួរពិសេស
   var finalDisplayItems = Object.values(groupedMap).concat(specialRows);
 
   var itemsHtml = '';
@@ -2795,7 +2868,6 @@ function generateReceiptImage(tid, cust, total, paid, items, titleText, discount
     '</tr>';
   });
 
-  // 📊 ២. ប្រអប់សង្ខេបបរិមាណតាមមុខទំនិញ
   var prodSummaryBoxHtml = '';
   var summaryKeys = Object.keys(prodQtyMap);
   if (summaryKeys.length > 0) {
@@ -2808,7 +2880,6 @@ function generateReceiptImage(tid, cust, total, paid, items, titleText, discount
     prodSummaryBoxHtml += '</div>';
   }
 
-  // 🚚 ៣. ព័ត៌មានអ្នកមកដកផ្ទាល់
   var isDriverWithdraw = (currentUser && (currentUser.role === 'Driver' || (currentUser.linkedBoss && currentUser.linkedBoss.trim() !== '')) && currentUser.type !== 'CompanyDriver');
   var driverWithdrawLine = isDriverWithdraw ? 
     ('អ្នកមកដកផ្ទាល់៖ <b style="color:#b45309;">' + currentUser.fullName + ' (កូនចៅ/អ្នកដឹក)</b><br>') : '';
@@ -2820,6 +2891,111 @@ function generateReceiptImage(tid, cust, total, paid, items, titleText, discount
     'កាលបរិច្ឆេទ៖ ' + dateStr + '<br>' +
     'អ្នកកត់ត្រា៖ <b style="color:#0f172a;">' + (currentUser.fullName || "Admin") + '</b>' +
   '</div>';
+
+  // 📱 បង្កើត QR Code ស្កេនទូទាត់លើវិក្កយបត្រជំពាក់ (អាយុ ៣៦៥ ថ្ងៃ គិតចាប់ពីពេលបង្កើតវិក្កយបត្រនេះ)
+  var qrBar = document.getElementById('posReceiptQrCurrencyBar');
+  var btnRecKhr = document.getElementById('btnRecQrCurr_KHR');
+  var btnRecUsd = document.getElementById('btnRecQrCurr_USD');
+  var qrBlockHtml = '';
+  var receiptActiveKhqrText = '';
+
+  if (remainingDue > 0) {
+    var rateU = (typeof exchangeRateUSD !== 'undefined' && exchangeRateUSD > 0) ? exchangeRateUSD : 4100;
+    var dynQr = (typeof kcBuildDynamicKhqr === 'function')
+      ? kcBuildDynamicKhqr(qrCurr, remainingDue, tid, 365)
+      : null;
+
+    if (qrBar) {
+      if (dynQr) qrBar.classList.remove('hidden');
+      else qrBar.classList.add('hidden');
+    }
+    if (btnRecKhr) {
+      btnRecKhr.className = (qrCurr === 'KHR') ? "py-1.5 rounded-lg bg-blue-600 text-white shadow-xs transition" : "py-1.5 rounded-lg text-slate-600 hover:bg-white transition";
+    }
+    if (btnRecUsd) {
+      btnRecUsd.className = (qrCurr === 'USD') ? "py-1.5 rounded-lg bg-emerald-600 text-white shadow-xs transition" : "py-1.5 rounded-lg text-slate-600 hover:bg-white transition";
+    }
+
+    var qrVisualHtml = '';
+    if (dynQr && dynQr.khqr) {
+      receiptActiveKhqrText = dynQr.khqr;
+      var qrPngDataUrl = '';
+      if (typeof window.qrcode === 'function') {
+        try {
+          var qrObj = window.qrcode(0, 'M');
+          qrObj.addData(dynQr.khqr, 'Byte');
+          qrObj.make();
+          var qCount = qrObj.getModuleCount();
+          var qSize = 438;
+          var qPad = 14;
+          var qCv = document.createElement('canvas');
+          qCv.width = qSize;
+          qCv.height = qSize;
+          var qCtx = qCv.getContext('2d');
+          qCtx.fillStyle = '#ffffff';
+          qCtx.fillRect(0, 0, qSize, qSize);
+          var qCell = (qSize - qPad * 2) / qCount;
+          qCtx.fillStyle = '#0f172a';
+          for (var qrR = 0; qrR < qCount; qrR++) {
+            for (var qrC = 0; qrC < qCount; qrC++) {
+              if (qrObj.isDark(qrR, qrC)) {
+                var qx1 = Math.floor(qPad + qrC * qCell);
+                var qy1 = Math.floor(qPad + qrR * qCell);
+                var qx2 = Math.ceil(qPad + (qrC + 1) * qCell);
+                var qy2 = Math.ceil(qPad + (qrR + 1) * qCell);
+                qCtx.fillRect(qx1, qy1, qx2 - qx1, qy2 - qy1);
+              }
+            }
+          }
+          qrPngDataUrl = qCv.toDataURL('image/png');
+        } catch(qrErr) {
+          qrPngDataUrl = dynQr.qrDataUrl || '';
+        }
+      } else {
+        qrPngDataUrl = dynQr.qrDataUrl || '';
+      }
+      qrVisualHtml = '<div id="posReceiptQrSlot" style="width:146px; height:146px; margin:0 auto; background:#ffffff; display:flex; align-items:center; justify-content:center;">' +
+        (qrPngDataUrl ? '<img src="' + qrPngDataUrl + '" style="width:146px; height:146px; display:block; margin:0 auto;">' : '') +
+      '</div>';
+    } else if (typeof storeAbaQrCodeBase64 !== 'undefined' && storeAbaQrCodeBase64) {
+      qrVisualHtml = '<img src="' + storeAbaQrCodeBase64 + '" style="width:136px; height:136px; display:block; margin:0 auto;">';
+    }
+
+    if (qrVisualHtml) {
+      var qrMainAmt = dynQr ? dynQr.amountDisplay : ('៛ ' + remainingDue.toLocaleString());
+      var qrSubAmt = (qrCurr === 'USD' && dynQr)
+        ? ('≈ ៛ ' + remainingDue.toLocaleString())
+        : ('≈ $ ' + (remainingDue / rateU).toFixed(2));
+      var qrMerchantSafe = String((dynQr && dynQr.merchantName) ? dynQr.merchantName : 'KC WATER')
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      var qrBottomNote = dynQr
+        ? '✅ ស្កេនបានគ្រប់ធនាគារ (ABA • ACLEDA • Bakong) • លុយអូតូ'
+        : 'ស្កេន ABA KHQR ឬទូទាត់ជាលុយសុទ្ធក៏បាន';
+
+      qrBlockHtml = '<div style="margin-top:10px; padding:12px 10px 10px 10px; background:#f1f5f9; border:1px solid #cbd5e1; border-radius:14px; text-align:center;">' +
+        '<div style="font-size:10px; font-weight:bold; color:#0b3b5b; margin-bottom:8px;">📲 ស្កេន KHQR ដើម្បីទូទាត់ (ឬបង់លុយសុទ្ធក៏បាន)</div>' +
+        '<div style="width:228px; margin:0 auto; background:#ffffff; border-radius:14px; overflow:hidden; border:1px solid #e2e8f0; box-shadow:0 4px 10px rgba(15,23,42,0.08);">' +
+          '<div style="background:#e21f26; color:#ffffff; text-align:center; padding:9px 0 8px 0; font-family:Arial, sans-serif; font-weight:900; font-size:15px; letter-spacing:2px;">' +
+            'KHQR' +
+          '</div>' +
+          '<div style="position:relative; padding:9px 14px 7px 14px; text-align:left; border-bottom:1.5px dashed #cbd5e1; background:#ffffff;">' +
+            '<div style="position:absolute; top:0; right:0; width:0; height:0; border-top:16px solid #e21f26; border-left:16px solid transparent;"></div>' +
+            '<div style="font-size:10px; font-weight:bold; color:#334155; letter-spacing:0.4px;">' + qrMerchantSafe + '</div>' +
+            '<div style="font-size:17px; font-weight:900; color:#0f172a; line-height:1.3; margin-top:1px;">' + qrMainAmt + ' <span style="font-size:10px; font-weight:bold; color:#64748b;">(' + qrSubAmt + ')</span></div>' +
+          '</div>' +
+          '<div style="padding:10px 10px 8px 10px; background:#ffffff; text-align:center;">' +
+            qrVisualHtml +
+          '</div>' +
+          '<div style="background:#0b3b5b; color:#ffffff; padding:5px 8px; font-size:9px; font-weight:bold; letter-spacing:0.4px; text-align:center;">' +
+            'ABA BANK &nbsp;|&nbsp; KHQR ផ្លូវការ' +
+          '</div>' +
+        '</div>' +
+        '<div style="font-size:8.5px; color:#475569; font-weight:bold; margin-top:7px;">' + qrBottomNote + '</div>' +
+      '</div>';
+    }
+  } else if (qrBar) {
+    qrBar.classList.add('hidden');
+  }
 
   var h = '<div id="pos-canvas-box" style="width:360px; padding:22px 18px; background:#ffffff; color:#0f172a; font-family:\'Battambang\', sans-serif; border-radius:16px; line-height:1.7;">' +
     '<div style="text-align:center; border-bottom:2px dashed #16a34a; padding-bottom:10px; margin-bottom:10px;">' +
@@ -2853,11 +3029,16 @@ function generateReceiptImage(tid, cust, total, paid, items, titleText, discount
         '<span>សរុបទឹកប្រាក់ត្រូវបង់៖</span><b>៛ ' + total.toLocaleString() + '</b>' +
       '</div>' +
       '<div style="display:flex; justify-content:space-between; color:#334155;"><span>ស្ថានភាពទូទាត់៖</span>' + statusBadgeText + '</div>' +
+      (paid > 0 && !isPaidComplete ?
+        ('<div style="display:flex; justify-content:space-between; color:#1d4ed8;"><span>បានបង់មុន៖</span><b>៛ ' + paid.toLocaleString() + '</b></div>' +
+         '<div style="display:flex; justify-content:space-between; color:#c2410c; font-weight:bold;"><span>នៅខ្វះត្រូវបង់៖</span><b>៛ ' + remainingDue.toLocaleString() + '</b></div>') : '') +
       (isPaidComplete ? 
         ('<div style="display:flex; justify-content:space-between; color:#1d4ed8;"><span>ប្រាក់បានទទួល៖</span><b>៛ ' + paid.toLocaleString() + '</b></div>' +
          (change > 0 ? '<div style="display:flex; justify-content:space-between; color:#15803d; font-weight:bold;"><span>ប្រាក់អាប់ជូនវិញ៖</span><b>៛ ' + change.toLocaleString() + '</b></div>' : '')) : 
         '') +
     '</div>' +
+
+    qrBlockHtml +
 
     '<div style="text-align:center; margin-top:12px; border-top:1px dashed #cbd5e1; padding-top:8px;">' +
       '<b style="font-size:10.5px; color:#166534;">សូមអរគុណចំពោះការគាំទ្រទឹកបរិសុទ្ធ ខេ ស៊ី!</b><br>' +
@@ -2869,15 +3050,41 @@ function generateReceiptImage(tid, cust, total, paid, items, titleText, discount
   if (!hiddenArea) return;
   hiddenArea.innerHTML = h;
 
-  html2canvas(document.getElementById('pos-canvas-box'), { scale: 3 }).then(function(canvas) {
-    var imgUrl = canvas.toDataURL("image/png");
-    var receiptImg = document.getElementById('posModalReceiptImg');
-    if (receiptImg) receiptImg.src = imgUrl;
-    var modal = document.getElementById('posSaleReceiptModal');
-    if (modal) modal.classList.remove('hidden');
+  var box = document.getElementById('pos-canvas-box');
+  if (!box) return;
+
+  var previewImgEl = document.getElementById('posModalReceiptImg');
+  if (previewImgEl) previewImgEl.style.opacity = '0.5';
+
+  var imgs = Array.prototype.slice.call(box.querySelectorAll('img'));
+  Promise.all(imgs.map(function(img) {
+    if (img.decode) {
+      return img.decode().catch(function() {});
+    }
+    return new Promise(function(resolve) {
+      if (img.complete) return resolve();
+      img.onload = resolve;
+      img.onerror = resolve;
+    });
+  })).then(function() {
+    setTimeout(function() {
+      html2canvas(box, { scale: 3, useCORS: true }).then(function(canvas) {
+        var slotEl = document.getElementById('posReceiptQrSlot');
+        if (slotEl && receiptActiveKhqrText && typeof kcDrawQrOnCanvasSlot === 'function') {
+          kcDrawQrOnCanvasSlot(canvas, box, slotEl, receiptActiveKhqrText);
+        }
+        var imgUrl = canvas.toDataURL("image/png");
+        var receiptImg = document.getElementById('posModalReceiptImg');
+        if (receiptImg) {
+          receiptImg.src = imgUrl;
+          receiptImg.style.opacity = '1';
+        }
+        var modal = document.getElementById('posSaleReceiptModal');
+        if (modal) modal.classList.remove('hidden');
+      });
+    }, 60);
   });
 }
-
 function closePOSReceiptModal() { 
   var modal = document.getElementById('posSaleReceiptModal');
   if (modal) modal.classList.add('hidden'); 
