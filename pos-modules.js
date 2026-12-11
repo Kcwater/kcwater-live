@@ -5174,58 +5174,69 @@ async function openAbaQrSettingsModal() {
   var existing = document.getElementById('abaQrSettingsModal');
   if (existing) existing.remove();
 
-  // ១. ទាញយករូប QR ដែលមានស្រាប់ពី Supabase Settings
   var currentQrBase64 = "";
+  var currentKhqrKhr = "";
+  var currentKhqrUsd = "";
   try {
     const { data } = await supabaseClient
       .from('settings')
-      .select('value')
-      .eq('key', 'Store_ABA_QR')
-      .maybeSingle();
-    if (data && data.value) {
-      currentQrBase64 = data.value;
-    }
+      .select('key, value')
+      .in('key', ['Store_ABA_QR', 'Store_ABA_KHQR_KHR', 'Store_ABA_KHQR_USD']);
+    (data || []).forEach(function(r) {
+      if (r.key === 'Store_ABA_QR' && r.value) currentQrBase64 = r.value;
+      if (r.key === 'Store_ABA_KHQR_KHR' && r.value) currentKhqrKhr = r.value;
+      if (r.key === 'Store_ABA_KHQR_USD' && r.value) currentKhqrUsd = r.value;
+    });
   } catch(e) {}
 
   var previewSrc = currentQrBase64 || "https://i.postimg.cc/DzHPhnmQ/photo-2026-09-06-20-44-57.jpg";
+  var infoKhr = (typeof kcInspectKhqr === 'function') ? kcInspectKhqr(currentKhqrKhr) : null;
+  var infoUsd = (typeof kcInspectKhqr === 'function') ? kcInspectKhqr(currentKhqrUsd) : null;
 
   var html = '<div id="abaQrSettingsModal" class="fixed inset-0 z-[7000] flex items-center justify-center p-3 sm:p-4 overflow-y-auto">' +
     '<div class="fixed inset-0 bg-slate-950/65 backdrop-blur-xs" onclick="closeAbaQrSettingsModal()"></div>' +
-    '<div class="bg-white rounded-3xl shadow-2xl z-10 w-full max-w-sm p-5 space-y-3.5 text-center relative border border-slate-100 animate-in zoom-in-95 duration-200 my-auto">' +
+    '<div class="bg-white rounded-3xl shadow-2xl z-10 w-full max-w-sm p-5 space-y-3 text-center relative border border-slate-100 animate-in zoom-in-95 duration-200 my-auto max-h-[92dvh] overflow-y-auto">' +
       '<div class="flex justify-between items-center border-b pb-2">' +
         '<div class="text-left">' +
           '<h3 class="font-black text-slate-900 text-sm sm:text-base flex items-center gap-2">' +
-            '<i class="fas fa-qrcode text-red-600"></i> កំណត់រូប ABA KHQR ហាង' +
+            '<i class="fas fa-qrcode text-red-600"></i> កំណត់ ABA KHQR តាមចំនួនលុយ' +
           '</h3>' +
-          '<p class="text-[10px] text-slate-500 font-bold mt-0.5">រូបនេះនឹងបង្ហាញលើ POS និង Web ភ្ញៀវស្វ័យប្រវត្តិ</p>' +
+          '<p class="text-[10px] text-slate-500 font-bold mt-0.5">រើសរូប QR ABA ១ដង ប្រព័ន្ធនឹងអានកូដអូតូសម្រាប់បង្កើត QR តាមទឹកប្រាក់</p>' +
         '</div>' +
         '<button type="button" onclick="closeAbaQrSettingsModal()" class="w-8 h-8 rounded-full bg-slate-100 text-slate-400 hover:text-slate-700 text-lg font-bold flex items-center justify-center">&times;</button>' +
       '</div>' +
 
-      // 🖼️ ប្រអប់ Preview រូបភាព QR
       '<div class="p-3 bg-red-50/60 rounded-2xl border-2 border-dashed border-red-300 space-y-2">' +
-        '<div class="p-2 bg-white rounded-xl border border-red-200 shadow-sm max-w-[190px] mx-auto overflow-hidden">' +
+        '<div class="p-2 bg-white rounded-xl border border-red-200 shadow-sm max-w-[175px] mx-auto overflow-hidden">' +
           '<img id="abaQrPreviewImg" src="' + previewSrc + '" class="w-full h-auto rounded-lg object-contain shadow-xs" alt="ABA QR">' +
         '</div>' +
-        '<span id="abaQrUploadStatusText" class="text-[10.5px] text-slate-600 font-bold block">' +
-          (currentQrBase64 ? '✅ បានភ្ជាប់រូប QR ផ្ទាល់ខ្លួនរួចរាល់' : '⚠️ កំពុងប្រើប្រាស់រូប QR លំនាំដើម') +
+        '<span id="abaQrUploadStatusText" class="text-[10.5px] font-bold block ' + (infoKhr ? 'text-emerald-700' : 'text-amber-700') + '">' +
+          (infoKhr ? ('✅ ស្គាល់កូដ KHQR រៀលអូតូ (' + infoKhr.merchantName + ')') : '⚠️ សូមរើសរូប QR ABA របស់បង ដើម្បីបើកមុខងារបញ្ចូលលុយអូតូ') +
         '</span>' +
-        '<input type="hidden" id="inpHiddenAbaQrBase64" value="' + currentQrBase64 + '">' +
+        '<input type="hidden" id="inpHiddenAbaQrBase64" value="' + currentQrBase64.replace(/"/g, '&quot;') + '">' +
+        '<input type="hidden" id="inpHiddenKhqrKhr" value="' + currentKhqrKhr.replace(/"/g, '&quot;') + '">' +
+        '<input type="hidden" id="inpHiddenKhqrUsd" value="' + currentKhqrUsd.replace(/"/g, '&quot;') + '">' +
       '</div>' +
 
-      // ប៊ូតុងរើសរូប និងថតរូប
       '<div class="grid grid-cols-2 gap-2">' +
-        '<label class="py-2.5 px-3 bg-red-600 hover:bg-red-700 text-white rounded-xl font-bold text-xs shadow-xs cursor-pointer flex items-center justify-center gap-1.5 active:scale-95 transition">' +
-          '<i class="fas fa-image"></i> 📷 ផ្លាស់ប្តូររូប QR' +
-          '<input type="file" id="inpAbaQrFileInput" accept="image/*" onchange="previewAbaQrUpload(this)" class="hidden">' +
+        '<label class="py-2.5 px-2 bg-red-600 hover:bg-red-700 text-white rounded-xl font-bold text-xs shadow-xs cursor-pointer flex items-center justify-center gap-1.5 active:scale-95 transition">' +
+          '<i class="fas fa-image"></i> 🇰🇭 រើស QR គោល (៛)' +
+          '<input type="file" id="inpAbaQrFileInput" accept="image/*" onchange="previewAbaQrUpload(this, \'KHR\')" class="hidden">' +
         '</label>' +
-        '<button type="button" onclick="removeAbaQrSettings()" class="py-2.5 px-3 bg-slate-100 hover:bg-red-50 text-slate-600 hover:text-red-600 rounded-xl font-bold text-xs border border-slate-200 active:scale-95 transition flex items-center justify-center gap-1.5">' +
-          '<i class="fas fa-trash-can"></i> កំណត់ឡើងវិញ' +
-        '</button>' +
+        '<label class="py-2.5 px-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-300 rounded-xl font-bold text-xs shadow-xs cursor-pointer flex items-center justify-center gap-1.5 active:scale-95 transition">' +
+          '<i class="fas fa-dollar-sign"></i> 💵 QR ដុល្លារ ($)' +
+          '<input type="file" id="inpAbaQrUsdFileInput" accept="image/*" onchange="previewAbaQrUpload(this, \'USD\')" class="hidden">' +
+        '</label>' +
+      '</div>' +
+
+      '<div class="p-2.5 bg-slate-50 rounded-2xl border border-slate-200 text-left text-[10.5px] space-y-1">' +
+        '<div id="abaKhqrUsdStatusText" class="font-bold ' + (infoUsd ? 'text-emerald-700' : 'text-slate-500') + '">' +
+          (infoUsd ? ('✅ មាន QR កុងដុល្លារដាច់ដោយឡែក (' + infoUsd.merchantName + ')') : '💡 ប្រសិនបើ QR គោលទទួលបានទាំង ៛ និង $ មិនបាច់រើស QR ដុល្លារទៀតទេ') +
+        '</div>' +
       '</div>' +
 
       '<div class="grid grid-cols-2 gap-2 pt-1 border-t">' +
-        '<button type="button" onclick="closeAbaQrSettingsModal()" class="py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-xs active:scale-95 transition">បោះបង់</button>' +
+        '<button type="button" onclick="removeAbaQrSettings()" class="py-2.5 bg-slate-100 hover:bg-red-50 text-slate-600 hover:text-red-600 font-bold rounded-xl text-xs active:scale-95 transition">កំណត់ឡើងវិញ</button>' +
         '<button type="button" id="btnSaveAbaQrAction" onclick="saveAbaQrSettings()" class="py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-black rounded-xl text-xs shadow-md active:scale-95 transition flex items-center justify-center gap-1">' +
           '<i class="fas fa-floppy-disk"></i> រក្សាទុក QR' +
         '</button>' +
@@ -5241,46 +5252,94 @@ function closeAbaQrSettingsModal() {
   if (modal) modal.remove();
 }
 
-// 🖼️ មុខងារបំប្លែងរូប QR ឱ្យតូចល្មម (Canvas Resizer) ដើម្បីកុំឱ្យធ្ងន់ Database
-function previewAbaQrUpload(input) {
-  if (input.files && input.files[0]) {
-    var file = input.files[0];
-    var reader = new FileReader();
-    reader.onload = function(e) {
-      var img = new Image();
-      img.onload = function() {
-        var canvas = document.createElement('canvas');
-        var maxDim = 600; // ទំហំ 600px ច្បាស់ស្អាត ស្កេនបានលឿន និងស្រាល
-        var w = img.width, h = img.height;
-        if (w > h) {
-          if (w > maxDim) { h = Math.round((h * maxDim) / w); w = maxDim; }
-        } else {
-          if (h > maxDim) { w = Math.round((w * maxDim) / h); h = maxDim; }
-        }
-        canvas.width = w; canvas.height = h;
-        var ctx = canvas.getContext('2d');
-        ctx.drawImage(img, 0, 0, w, h);
-        var base64 = canvas.toDataURL('image/jpeg', 0.85);
+function previewAbaQrUpload(input, targetCurr) {
+  targetCurr = targetCurr || 'KHR';
+  if (!input.files || !input.files[0]) return;
+  var file = input.files[0];
+  var reader = new FileReader();
+  reader.onload = function(e) {
+    var img = new Image();
+    img.onload = function() {
+      // 🔍 ១. អានកូដ KHQR ចេញពីរូបភាពដើមមុនពេលបង្រួមទំហំ
+      var decodedKhqr = (typeof kcDecodeKhqrFromImageElement === 'function') ? kcDecodeKhqrFromImageElement(img) : '';
+      var inspected = (decodedKhqr && typeof kcInspectKhqr === 'function') ? kcInspectKhqr(decodedKhqr) : null;
 
-        document.getElementById('abaQrPreviewImg').src = base64;
-        document.getElementById('inpHiddenAbaQrBase64').value = base64;
-        document.getElementById('abaQrUploadStatusText').innerHTML = '<span class="text-emerald-700 font-black">✔️ បានរើសរូបភាពថ្មីរួចរាល់ (សូមចុចរក្សាទុក)</span>';
-      };
-      img.src = e.target.result;
+      if (targetCurr === 'USD') {
+        var usdInp = document.getElementById('inpHiddenKhqrUsd');
+        var usdStatus = document.getElementById('abaKhqrUsdStatusText');
+        if (inspected) {
+          if (usdInp) usdInp.value = decodedKhqr;
+          if (usdStatus) {
+            usdStatus.className = 'font-bold text-emerald-700';
+            usdStatus.innerText = '✅ អានកូដ QR ដុល្លារ ($) ជោគជ័យ (' + inspected.merchantName + ') — សូមចុចរក្សាទុក!';
+          }
+          showToast('ស្គាល់កូដ QR ដុល្លារ ($) អូតូជោគជ័យ!', 'success');
+        } else {
+          if (usdStatus) {
+            usdStatus.className = 'font-bold text-red-600';
+            usdStatus.innerText = '❌ អានកូដ QR ដុល្លារមិនបានទេ! សូមរើសរូបភាព Screenshot ច្បាស់ពី App ABA';
+          }
+          showToast('រកមិនឃើញកូដ KHQR ក្នុងរូបភាពដុល្លារនេះទេ!', 'error');
+        }
+        return;
+      }
+
+      // 🖼️ ២. បង្រួមទំហំរូបភាពសម្រាប់រក្សាទុកជា Static Backup
+      var canvas = document.createElement('canvas');
+      var maxDim = 600;
+      var w = img.width, h = img.height;
+      if (w > h) {
+        if (w > maxDim) { h = Math.round((h * maxDim) / w); w = maxDim; }
+      } else {
+        if (h > maxDim) { w = Math.round((w * maxDim) / h); h = maxDim; }
+      }
+      canvas.width = w; canvas.height = h;
+      var ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0, w, h);
+      var base64 = canvas.toDataURL('image/jpeg', 0.85);
+
+      document.getElementById('abaQrPreviewImg').src = base64;
+      document.getElementById('inpHiddenAbaQrBase64').value = base64;
+
+      var khrInp = document.getElementById('inpHiddenKhqrKhr');
+      var statusEl = document.getElementById('abaQrUploadStatusText');
+      if (inspected) {
+        if (khrInp) khrInp.value = decodedKhqr;
+        if (statusEl) {
+          statusEl.className = 'text-[10.5px] font-black block text-emerald-700';
+          statusEl.innerText = '✅ អានកូដ KHQR អូតូជោគជ័យ (' + inspected.merchantName + ') — សូមចុចរក្សាទុក!';
+        }
+        showToast('ស្គាល់កូដ ABA KHQR អូតូជោគជ័យ!', 'success');
+      } else {
+        if (khrInp) khrInp.value = '';
+        if (statusEl) {
+          statusEl.className = 'text-[10.5px] font-bold block text-amber-700';
+          statusEl.innerText = '⚠️ បានរើសរូប តែមិនស្គាល់កូដ KHQR (សូមប្រើរូប Screenshot ច្បាស់ពី App ABA)';
+        }
+      }
     };
-    reader.readAsDataURL(file);
-  }
+    img.src = e.target.result;
+  };
+  reader.readAsDataURL(file);
 }
 
 function removeAbaQrSettings() {
   document.getElementById('inpHiddenAbaQrBase64').value = '';
+  if (document.getElementById('inpHiddenKhqrKhr')) document.getElementById('inpHiddenKhqrKhr').value = '';
+  if (document.getElementById('inpHiddenKhqrUsd')) document.getElementById('inpHiddenKhqrUsd').value = '';
   document.getElementById('abaQrPreviewImg').src = "https://i.postimg.cc/DzHPhnmQ/photo-2026-09-06-20-44-57.jpg";
-  document.getElementById('abaQrUploadStatusText').innerHTML = '<span class="text-amber-700 font-bold">⚠️ បានត្រឡប់ទៅរូប QR លំនាំដើម</span>';
+  document.getElementById('abaQrUploadStatusText').className = 'text-[10.5px] font-bold block text-amber-700';
+  document.getElementById('abaQrUploadStatusText').innerText = '⚠️ បានកំណត់ឡើងវិញ (សូមរើសរូប QR ABA ថ្មី ឬចុចរក្សាទុក)';
+  if (document.getElementById('abaKhqrUsdStatusText')) {
+    document.getElementById('abaKhqrUsdStatusText').className = 'font-bold text-slate-500';
+    document.getElementById('abaKhqrUsdStatusText').innerText = '💡 ប្រសិនបើ QR គោលទទួលបានទាំង ៛ និង $ មិនបាច់រើស QR ដុល្លារទៀតទេ';
+  }
 }
 
-// 💾 រក្សាទុករូប QR ចូលក្នុង Supabase Database
 async function saveAbaQrSettings() {
   var base64 = document.getElementById('inpHiddenAbaQrBase64') ? document.getElementById('inpHiddenAbaQrBase64').value.trim() : '';
+  var khqrKhr = document.getElementById('inpHiddenKhqrKhr') ? document.getElementById('inpHiddenKhqrKhr').value.trim() : '';
+  var khqrUsd = document.getElementById('inpHiddenKhqrUsd') ? document.getElementById('inpHiddenKhqrUsd').value.trim() : '';
   var btn = document.getElementById('btnSaveAbaQrAction');
   if (btn) {
     btn.disabled = true;
@@ -5289,13 +5348,18 @@ async function saveAbaQrSettings() {
 
   try {
     const { error } = await supabaseClient.from('settings').upsert([
-      { key: 'Store_ABA_QR', value: base64 }
+      { key: 'Store_ABA_QR', value: base64 },
+      { key: 'Store_ABA_KHQR_KHR', value: khqrKhr },
+      { key: 'Store_ABA_KHQR_USD', value: khqrUsd }
     ]);
 
     if (error) throw error;
 
-    // ធ្វើបច្ចុប្បន្នភាពលើផ្ទាំង POS KHQR Modal ភ្លាមៗបើមានបើក
-    var posKhqrImg = document.querySelector('#posKhqrModal img');
+    storeAbaQrCodeBase64 = base64;
+    if (typeof storeKhqrStringKHR !== 'undefined') storeKhqrStringKHR = khqrKhr;
+    if (typeof storeKhqrStringUSD !== 'undefined') storeKhqrStringUSD = khqrUsd;
+
+    var posKhqrImg = document.getElementById('posKhqrModalImg') || document.querySelector('#posKhqrModal img');
     if (posKhqrImg && base64) {
       posKhqrImg.src = base64;
     }
@@ -5305,11 +5369,13 @@ async function saveAbaQrSettings() {
     if (typeof kcAlert === 'function') {
       await kcAlert({
         title: "ជោគជ័យ! 🎉",
-        message: "រូបភាព ABA KHQR ត្រូវបានរក្សាទុកក្នុងប្រព័ន្ធរួចរាល់! ទាំងលើ POS និងលើ Web ភ្ញៀវនឹងបង្ហាញរូបថ្មីនេះភ្លាមៗ។",
+        message: khqrKhr
+          ? "រក្សាទុករួចរាល់! ប្រព័ន្ធបានបើកដំណើរការបង្កើត QR កំណត់ចំនួនទឹកប្រាក់អូតូទាំងលើ POS និងវិក្កយបត្រជំពាក់ហើយ។"
+          : "បានរក្សាទុករូប ABA QR ជោគជ័យ! (បើចង់ឱ្យចេញចំនួនលុយអូតូ សូមរើសរូប Screenshot QR ច្បាស់ពី App ABA)",
         type: "success"
       });
     } else {
-      showToast("បានរក្សាទុករូប ABA QR ជោគជ័យ!", "success");
+      showToast("បានរក្សាទុក ABA KHQR ជោគជ័យ!", "success");
     }
 
   } catch(err) {
