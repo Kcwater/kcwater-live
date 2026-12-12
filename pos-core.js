@@ -2447,7 +2447,7 @@ function switchPOSKhqrCurrency(curr) {
   var hintEl = document.getElementById('posKhqrSubHint');
 
   var dyn = (typeof kcBuildDynamicKhqr === 'function')
-    ? kcBuildDynamicKhqr(activePosKhqrCurr, amtKhr, 'POS-' + String(Date.now()).slice(-6), 7)
+    ? kcBuildDynamicKhqr(activePosKhqrCurr, amtKhr, '', 7)
     : null;
 
   if (dyn) {
