@@ -214,13 +214,14 @@ async function renderSettlementModule() {
           '</div>' +
           '<div class="grid grid-cols-3 gap-1 p-1 bg-white rounded-xl border">' +
             '<button type="button" id="btnSettleCash" onclick="setSettlePayMode(\'Cash\')" class="py-1.5 rounded-lg text-xs font-bold bg-green-700 text-white shadow"><i class="fas fa-money-bill-wave mr-1"></i> លុយសុទ្ធ</button>' +
-            '<button type="button" id="btnSettleAba" onclick="setSettlePayMode(\'ABA\')" class="py-1.5 rounded-lg text-xs font-bold bg-gray-100 text-gray-600 hover:bg-gray-200"><i class="fas fa-qrcode mr-1"></i> ស្កេន ABA</button>' +
-            '<button type="button" id="btnSettleSplit" onclick="setSettlePayMode(\'Split\')" class="py-1.5 rounded-lg text-xs font-bold bg-gray-100 text-gray-600 hover:bg-gray-200"><i class="fas fa-layer-group mr-1"></i> ចម្រុះ</button>' +
-          '</div>' +
-          '<div id="settleSingleInputArea" class="space-y-0.5">' +
-            '<label class="text-[9.5px] font-bold text-gray-500 uppercase">ប្រាក់បានបង់ជាក់ស្តែង (៛)</label>' +
-            '<input type="number" id="settlePaidInput" oninput="calcSettleChange()" placeholder="0" class="w-full text-center text-base sm:text-lg font-black text-blue-900 bg-white border-2 border-blue-200 focus:border-blue-600 rounded-xl p-1.5 outline-none">' +
-          '</div>' +
+            '<button type="button" id="btnSettleAba" onclick="setSettlePayMode(\'ABA\', true)" class="py-1.5 rounded-lg text-xs font-bold bg-gray-100 text-gray-600 hover:bg-gray-200"><i class="fas fa-qrcode mr-1"></i> ស្កេន ABA</button>' +
+         '<button type="button" id="btnSettleSplit" onclick="setSettlePayMode(\'Split\')" class="py-1.5 rounded-lg text-xs font-bold bg-gray-100 text-gray-600 hover:bg-gray-200"><i class="fas fa-layer-group mr-1"></i> ចម្រុះ</button>' +
+       '</div>' +
+       '<div id="settleSingleInputArea" class="space-y-1.5">' +
+         '<label class="text-[9.5px] font-bold text-gray-500 uppercase">ប្រាក់បានបង់ជាក់ស្តែង (៛)</label>' +
+         '<input type="number" id="settlePaidInput" oninput="calcSettleChange()" placeholder="0" class="w-full text-center text-base sm:text-lg font-black text-blue-900 bg-white border-2 border-blue-200 focus:border-blue-600 rounded-xl p-1.5 outline-none">' +
+         '<button type="button" id="btnSettleSingleAbaQr" onclick="openSingleAbaQrModal()" class="hidden w-full py-1.5 bg-gradient-to-r from-red-600 to-pink-600 hover:opacity-95 text-white font-bold text-xs rounded-xl shadow-2xs flex items-center justify-center gap-1.5 active:scale-95 transition"><i class="fas fa-qrcode text-xs"></i> 📱 បង្ហាញ QR Code ABA (៛ <span id="singleAbaAmountLabel">0</span>)</button>' +
+       '</div>' +
           '<div id="settleSplitInputArea" class="hidden space-y-1.5 bg-white p-2.5 rounded-2xl border border-blue-200 shadow-2xs">' +
             '<div class="text-[10px] font-black text-blue-900 uppercase flex items-center justify-between">' +
               '<span><i class="fas fa-layer-group text-blue-600 mr-1"></i> បែងចែកចម្រុះ (៛)៖</span>' +
@@ -319,6 +320,37 @@ function setQuickCashBill(amt) {
 
 function openSplitAbaQrModal() {
   var scanVal = Math.round(parseFloat(document.getElementById('splitKhrScan') ? document.getElementById('splitKhrScan').value || 0 : 0));
+  if (isNaN(scanVal) || scanVal <= 0) {
+    showToast("មិនមានទឹកប្រាក់ត្រូវស្កេន ABA ឡើយ!", "info");
+    return;
+  }
+  if (typeof activePosKhqrAmountKhr !== 'undefined') {
+    activePosKhqrAmountKhr = scanVal;
+  }
+  if (typeof switchPOSKhqrCurrency === 'function') {
+    switchPOSKhqrCurrency('KHR');
+  } else {
+    var amtEl = document.getElementById('posKhqrAmountText');
+    if (amtEl) amtEl.innerText = "៛ " + scanVal.toLocaleString();
+  }
+  var qrModal = document.getElementById('posKhqrModal');
+  if (qrModal) {
+    qrModal.style.zIndex = '7800';
+    qrModal.classList.remove('hidden');
+  }
+}
+
+function openSingleAbaQrModal() {
+  var paidInp = document.getElementById('settlePaidInput');
+  var scanVal = Math.round(parseFloat(paidInp ? paidInp.value || 0 : 0));
+  if (isNaN(scanVal) || scanVal <= 0) {
+    var totalDue = Math.round(getTotalDueAmount());
+    if (totalDue > 0) {
+      scanVal = totalDue;
+      if (paidInp) paidInp.value = totalDue;
+      calcSettleChange();
+    }
+  }
   if (isNaN(scanVal) || scanVal <= 0) {
     showToast("មិនមានទឹកប្រាក់ត្រូវស្កេន ABA ឡើយ!", "info");
     return;
@@ -878,6 +910,12 @@ function getSettlementActualPaid() {
 }
 
 function calcSettleChange() {
+  var singleAbaLbl = document.getElementById('singleAbaAmountLabel');
+  if (singleAbaLbl) {
+    var singleInpVal = Math.round(parseFloat(document.getElementById('settlePaidInput') ? document.getElementById('settlePaidInput').value || 0 : 0));
+    singleAbaLbl.innerText = (singleInpVal > 0 ? singleInpVal : 0).toLocaleString();
+  }
+
   var area = document.getElementById('settleChangeArea');
   if (!area) return;
 
@@ -902,13 +940,14 @@ function calcSettleChange() {
   }
 }
 
-function setSettlePayMode(mode) {
+function setSettlePayMode(mode, shouldOpenQr) {
   currentSettlementPayMode = mode;
   var btnCash = document.getElementById('btnSettleCash');
   var btnAba = document.getElementById('btnSettleAba');
   var btnSplit = document.getElementById('btnSettleSplit');
   var singleArea = document.getElementById('settleSingleInputArea');
   var splitArea = document.getElementById('settleSplitInputArea');
+  var btnSingleQr = document.getElementById('btnSettleSingleAbaQr');
 
   btnCash.className = "py-2.5 rounded-lg text-xs font-bold bg-gray-100 text-gray-600 hover:bg-gray-200";
   btnAba.className = "py-2.5 rounded-lg text-xs font-bold bg-gray-100 text-gray-600 hover:bg-gray-200";
@@ -918,18 +957,25 @@ function setSettlePayMode(mode) {
     btnCash.className = "py-2.5 rounded-lg text-xs font-bold bg-green-700 text-white shadow";
     if (singleArea) singleArea.classList.remove('hidden');
     if (splitArea) splitArea.classList.add('hidden');
+    if (btnSingleQr) btnSingleQr.classList.add('hidden');
   } else if (mode === 'ABA') {
     btnAba.className = "py-2.5 rounded-lg text-xs font-bold bg-blue-700 text-white shadow";
     if (singleArea) singleArea.classList.remove('hidden');
     if (splitArea) splitArea.classList.add('hidden');
+    if (btnSingleQr) btnSingleQr.classList.remove('hidden');
   } else if (mode === 'Split') {
     btnSplit.className = "py-2.5 rounded-lg text-xs font-bold bg-purple-700 text-white shadow";
     if (singleArea) singleArea.classList.add('hidden');
     if (splitArea) splitArea.classList.remove('hidden');
+    if (btnSingleQr) btnSingleQr.classList.add('hidden');
     fillExactSettlementPay();
   }
 
   calcSettleChange();
+
+  if (mode === 'ABA' && shouldOpenQr) {
+    openSingleAbaQrModal();
+  }
 }
 
 // ==========================================
