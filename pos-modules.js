@@ -985,13 +985,32 @@ async function saveProductToSupabase() {
 
   var initialStockVal = parseFloat(document.getElementById('pInitialStock') ? document.getElementById('pInitialStock').value || 0 : 0);
   var prodType = document.getElementById('pTy').value;
+  var costInp = document.getElementById('pCo');
+  var costVal = parseFloat(costInp && costInp.value !== '' ? costInp.value : 0);
+
+  if (prodType === 'ទិញគេ' && (isNaN(costVal) || costVal <= 0)) {
+    if (typeof kcAlert === 'function') {
+      await kcAlert({
+        title: "⚠️ ភ្លេចបញ្ចូលថ្លៃដើមទិញចូល!",
+        message: "ទំនិញប្រភេទ «ទិញគេមកលក់បន្ត» ត្រូវតែបញ្ចូល «ថ្លៃដើមទិញចូល (COST)» ធំជាង ០ ជាមុនសិន ដើម្បីកុំឱ្យគណនាប្រាក់ចំណេញខុស!",
+        type: "warning"
+      });
+    } else {
+      showToast("សូមបញ្ចូលថ្លៃដើមទិញចូល (COST) ធំជាង ០!", "error");
+    }
+    if (costInp) {
+      costInp.focus();
+      costInp.select();
+    }
+    return;
+  }
 
   var payload = {
     id: prodId,
     name: name,
     type: prodType,
     currency: document.getElementById('pCu').value,
-    cost: parseFloat(document.getElementById('pCo') ? document.getElementById('pCo').value || 0 : 0),
+    cost: (prodType === 'ផលិតឯង') ? 0 : costVal,
     price: parseFloat(document.getElementById('pPr').value || 0),
     online_price: parseFloat(document.getElementById('pOnlinePr').value || 0),
     min_stock: parseFloat(document.getElementById('pMin').value || 5),
