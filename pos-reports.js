@@ -75,9 +75,10 @@ function renderMonthlyRepModule() {
             '<thead class="sticky top-0 bg-gray-100 text-gray-700 font-bold border-b z-10 shadow-xs">' +
               '<tr>' +
                 '<th class="p-2.5 sm:p-3">មុខទំនិញ</th>' +
-                '<th class="p-2.5 sm:p-3 text-center w-28">ចំនួនលក់</th>' +
-                '<th class="p-2.5 sm:p-3 text-right w-36">ដើមទុនសរុប (COGS)</th>' +
-                '<th class="p-2.5 sm:p-3 text-right w-36">ចំណូលលក់សរុប</th>' +
+                '<th class="p-2.5 sm:p-3 text-center w-24">ចំនួនលក់</th>' +
+                '<th class="p-2.5 sm:p-3 text-right w-32">ដើមទុនសរុប (COGS)</th>' +
+                '<th class="p-2.5 sm:p-3 text-right w-32">ចំណូលលក់សរុប</th>' +
+                '<th class="p-2.5 sm:p-3 text-right w-32">ប្រាក់ចំណេញ</th>' +
               '</tr>' +
             '</thead>' +
             '<tbody id="compQtyTableBody"></tbody>' +
@@ -517,20 +518,43 @@ async function fetchCompanySummaryFromSupabase() {
     var tbodyProd = document.getElementById('compQtyTableBody');
     if (tbodyProd) {
       var pHtml = '';
+      var sumTableCogs = 0, sumTableSales = 0;
       for (var p in prodSummaryMap) {
         var info = prodSummaryMap[p];
+        var lineCogsNum = Math.round(info.cogs || 0);
+        var lineSalesNum = Math.round(info.sales || 0);
+        var lineProfitNum = lineSalesNum - lineCogsNum;
+        sumTableCogs += lineCogsNum;
+        sumTableSales += lineSalesNum;
+
         var cogsText = info.isProduced ? 
           '<span class="text-slate-400 font-bold text-[10px]">ផលិតឯង</span>' : 
-          ('៛ ' + Math.round(info.cogs).toLocaleString());
+          ('៛ ' + lineCogsNum.toLocaleString());
+
+        var profitCls = (lineProfitNum > 0) ? 'text-emerald-700' : (lineProfitNum < 0 ? 'text-red-600' : 'text-slate-500');
+        var profitSign = (lineProfitNum > 0) ? '+៛ ' : (lineProfitNum < 0 ? '-៛ ' : '៛ ');
+        var profitText = profitSign + Math.abs(lineProfitNum).toLocaleString();
 
         pHtml += '<tr class="border-b hover:bg-gray-50">' +
           '<td class="p-2.5 font-bold text-gray-800">' + p + '</td>' +
           '<td class="p-2.5 text-center font-black text-blue-700">' + info.qty.toLocaleString() + '</td>' +
           '<td class="p-2.5 text-right font-black text-amber-800">' + cogsText + '</td>' +
           '<td class="p-2.5 text-right font-black text-green-700">៛ ' + Number(info.sales).toLocaleString() + '</td>' +
+          '<td class="p-2.5 text-right font-black ' + profitCls + '">' + profitText + '</td>' +
         '</tr>';
       }
-      tbodyProd.innerHTML = pHtml || '<tr><td colspan="4" class="p-4 text-center text-gray-400 italic">គ្មានការលក់ក្នុងចន្លោះថ្ងៃនេះ</td></tr>';
+      if (pHtml) {
+        var totalTableProfit = sumTableSales - sumTableCogs;
+        var totProfitCls = (totalTableProfit >= 0) ? 'text-emerald-800' : 'text-red-700';
+        var totProfitSign = (totalTableProfit > 0) ? '+៛ ' : (totalTableProfit < 0 ? '-៛ ' : '៛ ');
+        pHtml += '<tr class="bg-emerald-50 font-black border-t-2 border-emerald-300">' +
+          '<td class="p-2.5 text-emerald-950" colspan="2">សរុបរួមមុខទំនិញទាំងអស់</td>' +
+          '<td class="p-2.5 text-right text-amber-900">៛ ' + sumTableCogs.toLocaleString() + '</td>' +
+          '<td class="p-2.5 text-right text-green-900">៛ ' + sumTableSales.toLocaleString() + '</td>' +
+          '<td class="p-2.5 text-right ' + totProfitCls + '">' + totProfitSign + Math.abs(totalTableProfit).toLocaleString() + '</td>' +
+        '</tr>';
+      }
+      tbodyProd.innerHTML = pHtml || '<tr><td colspan="5" class="p-4 text-center text-gray-400 italic">គ្មានការលក់ក្នុងចន្លោះថ្ងៃនេះ</td></tr>';
     }
 
     // 🛒 បង្ហាញតារាងការលក់តាមអ្នកលក់នៅកន្លែង / បុគ្គលិក
