@@ -449,9 +449,18 @@ async function fetchCompanySummaryFromSupabase() {
         if (t.status === 'Unpaid') debtTotal += tot;
 
         // 📦 គណនាថ្លៃដើមទំនិញ (COGS) ពិសេសទឹកយួរ & គ្រឿងទេស
-        var pObj = allProducts.find(p => p.name.trim().toLowerCase() === pName.toLowerCase());
+        var cleanCostName = pName
+          .replace(/🎁\s*\[Free\]/gi, '')
+          .replace(/\[Free\]/gi, '')
+          .replace(/\[កាដូថែម Free\]/gi, '')
+          .replace(/🛢️/gi, '')
+          .trim()
+          .toLowerCase();
+        var pObj = allProducts.find(function(p) {
+          return String(p.name || '').trim().toLowerCase() === cleanCostName;
+        });
         var itemCostKhr = 0;
-        if (pObj && pObj.type === 'ទិញគេ' && pObj.cost > 0) {
+        if (pObj && pObj.type === 'ទិញគេ' && parseFloat(pObj.cost || 0) > 0) {
           itemCostKhr = parseFloat(pObj.cost);
           if (pObj.currency === 'USD') itemCostKhr = itemCostKhr * rateUSD;
           else if (pObj.currency === 'THB') itemCostKhr = itemCostKhr * rateTHB;
