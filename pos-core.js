@@ -432,15 +432,18 @@ async function loadDashboardData() {
         monthProdSoldQty[cleanProdKey] = (monthProdSoldQty[cleanProdKey] || 0) + qty;
       }
 
-      var pObj = allProducts.find(p => p.name === t.product_name);
-      if (pObj && pObj.type === 'ទិញគេ' && pObj.cost > 0) {
+      var cleanCostKey = cleanProdKey.replace(/\[កាដូថែម Free\]/gi, '').trim();
+      var pObj = allProducts.find(function(p) {
+        return String(p.name || '').trim().toLowerCase() === cleanCostKey;
+      });
+      if (pObj && pObj.type === 'ទិញគេ' && parseFloat(pObj.cost || 0) > 0) {
         var itemCostKHR = parseFloat(pObj.cost);
         if (pObj.currency === 'USD') {
           itemCostKHR = itemCostKHR * (typeof exchangeRateUSD !== 'undefined' ? exchangeRateUSD : 4100);
         } else if (pObj.currency === 'THB') {
           itemCostKHR = itemCostKHR * (typeof exchangeRateTHB !== 'undefined' ? exchangeRateTHB : 115);
         }
-        monthCOGS += (qty * itemCostKHR); // ថ្លៃដើមទំនិញលក់ដាច់ (COGS)
+        monthCOGS += (qty * itemCostKHR); // ថ្លៃដើមទំនិញលក់ដាច់ & ថែម Free (COGS)
       }
 
       if (isToday) {
