@@ -976,6 +976,7 @@ function renderStatementReportUI() {
         '<div class="text-[10px] font-bold text-slate-500">' + qrNote + '</div>' +
       '</div>';
     }
+  }
 
   container.innerHTML = '<div class="space-y-3 mt-4">' +
     alertBannerHtml +
@@ -1043,7 +1044,89 @@ function shareStatementPNG() {
     }
   });
 }
-សូ
+function downloadStatementPDF() {
+  var res = stmtDataCache;
+  if (!res) return;
+  if (typeof html2pdf !== 'function') {
+    showToast("មុខងារ PDF មិនទាន់ផ្ទុក — កំពុងបើកផ្ទាំងបោះពុម្ព/Save PDF...", "info");
+    window.print();
+    return;
+  }
+
+  showToast("កំពុងរៀបចំឯកសារ PDF A4...");
+
+  var safeEsc = function(s) {
+    return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  };
+
+  var rowsHtml = '';
+  (res.items || []).forEach(function(item, idx) {
+    var dateStr = new Date(item.created_at).toLocaleString('km-KH', { dateStyle: 'short', timeStyle: 'short' });
+    var isUnpaid = (item.status === 'Unpaid');
+    rowsHtml += '<tr style="border-bottom:1px solid #e2e8f0; background:' + (isUnpaid ? '#fff7ed' : '#ffffff') + ';">' +
+      '<td style="padding:5px; text-align:center;">' + (idx + 1) + '</td>' +
+      '<td style="padding:5px; font-size:9.5px; color:#64748b;">' + dateStr + '</td>' +
+      '<td style="padding:5px; font-weight:bold;">' + safeEsc(item.product_name) + '</td>' +
+      '<td style="padding:5px; text-align:center; font-weight:bold;">' + item.qty + '</td>' +
+      '<td style="padding:5px; text-align:right;">' + Number(item.price || 0).toLocaleString() + '</td>' +
+      '<td style="padding:5px; text-align:right; font-weight:bold;">' + Number(item.total || 0).toLocaleString() + ' ៛</td>' +
+      '<td style="padding:5px; text-align:center; font-weight:bold; color:' + (isUnpaid ? '#c2410c' : '#15803d') + ';">' + (isUnpaid ? 'ជំពាក់' : 'បង់រួច') + '</td>' +
+    '</tr>';
+  });
+
+  var payRowsHtml = '';
+  if (res.payments && res.payments.length > 0) {
+    payRowsHtml += '<div style="margin-top:8px; padding:8px; background:#eff6ff; border:1px solid #bfdbfe; border-radius:6px; font-size:10px;">' +
+      '<b style="color:#1e3a8a; display:block; margin-bottom:4px;">ប្រាក់បានបង់សងក្នុងខែនេះ៖</b>';
+    res.payments.forEach(function(p) {
+      payRowsHtml += '<div style="display:flex; justify-content:space-between; margin-bottom:2px;">' +
+        '<span>' + new Date(p.settled_at).toLocaleDateString('km-KH') + ' (' + safeEsc(p.pay_method) + ')</span>' +
+        '<b>-៛ ' + Number(p.paid_khr || 0).toLocaleString() + '</b>' +
+      '</div>';
+    });
+    payRowsHtml += '</div>';
+  }
+
+  var qrHtml = '';
+  var balDue = Math.round(res.finalBalance || 0);
+  if (balDue > 0) {
+    var billCode = 'STMT-' + String(res.ed || '').replace(/[^0-9]/g, '');
+    var dynQr = (typeof kcBuildDynamicKhqr === 'function')
+      ? kcBuildDynamicKhqr(stmtQrCurrency, balDue, billCode, 365)
+      : null;
+    var qrSrc = (dynQr && dynQr.qrDataUrl) ? dynQr.qrDataUrl : ((typeof storeAbaQrCodeBase64 !== 'undefined' && storeAbaQrCodeBase64) ? storeAbaQrCodeBase64 : '');
+    if (qrSrc) {
+      qrHtml = '<div style="margin-top:10px; text-align:center; padding:8px; border:1px solid #cbd5e1; border-radius:8px; background:#f8fafc;">' +
+        '<div style="font-weight:bold; font-size:10px; color:#1e3a8a; margin-bottom:4px;">📲 ស្កេន KHQR ដើម្បីទូទាត់បំណុល (' + (dynQr ? dynQr.amountDisplay : ('៛ ' + balDue.toLocaleString())) + ')</div>' +
+        '<img src="' + qrSrc + '" style="width:120px; height:120px; display:block; margin:0 auto;">' +
+      '</div>';
+    }
+  }
+
+  var templateHtml = '<div id="pdf-export-template" style="width:190mm; padding:12px; background:#ffffff; color:#0f172a; font-family:\'Battambang\', sans-serif; font-size:10.5px; line-height:1.5;">' +
+    '<div style="text-align:center; background:#166534; color:#ffffff; padding:12px; border-radius:8px; margin-bottom:10px;">' +
+      '<div style="font-size:15px; font-weight:900;">KC WATER - កាតគ្រីអតិថិជន (STATEMENT)</div>' +
+      '<div style="font-size:11px; font-weight:bold; margin-top:2px;">អតិថិជន៖ ' + safeEsc(res.custName) + '</div>' +
+      '<div style="font-size:9.5px; opacity:0.9;">ចាប់ពីថ្ងៃ៖ ' + safeEsc(res.sd) + ' ដល់ ' + safeEsc(res.ed) + '</div>' +
+    '</div>' +
+    '<div style="padding:8px 10px; background:#fff7ed; border:1px solid #fed7aa; border-radius:6px; display:flex; justify-content:space-between; font-weight:bold; margin-bottom:8px;">' +
+      '<span>បំណុលចាស់ពីមុន (Balance Forward)៖</span><span>៛ ' + Number(res.prevDebt || 0).toLocaleString() + '</span>' +
+    '</div>' +
+    '<table style="width:100%; border-collapse:collapse; font-size:10px;">' +
+      '<thead><tr style="background:#f1f5f9; border-bottom:1.5px solid #cbd5e1;">' +
+        '<th style="padding:5px; text-align:center;">ល.រ</th><th style="padding:5px;">ថ្ងៃ/ម៉ោង</th><th style="padding:5px;">មុខទំនិញ</th><th style="padding:5px; text-align:center;">ចំនួន</th><th style="padding:5px; text-align:right;">តម្លៃរាយ</th><th style="padding:5px; text-align:right;">សរុប</th><th style="padding:5px; text-align:center;">ស្ថានភាព</th>' +
+      '</tr></thead>' +
+      '<tbody>' + (rowsHtml || '<tr><td colspan="7" style="padding:10px; text-align:center; color:#94a3b8;">គ្មានទិន្នន័យ</td></tr>') + '</tbody>' +
+    '</table>' +
+    payRowsHtml +
+    '<div style="margin-top:10px; padding:10px; background:#f0fdf4; border:1px solid #bbf7d0; border-radius:6px; font-weight:bold;">' +
+      '<div style="display:flex; justify-content:space-between;"><span>សរុបទំនិញដកថ្មី (+)៖</span><span>៛ ' + Number(res.totalPurchased || 0).toLocaleString() + '</span></div>' +
+      '<div style="display:flex; justify-content:space-between; color:#1d4ed8;"><span>សរុបប្រាក់បានសង (-)៖</span><span>-៛ ' + Number(res.totalPaid || 0).toLocaleString() + '</span></div>' +
+      '<div style="display:flex; justify-content:space-between; font-size:13px; color:#14532d; border-top:1px solid #86efac; padding-top:4px; margin-top:4px;"><span>សរុបបំណុលនៅសល់ (=)៖</span><span>៛ ' + Number(res.finalBalance || 0).toLocaleString() + '</span></div>' +
+    '</div>' +
+    qrHtml +
+  '</div>';
+
   var renderContainer = document.createElement('div');
   renderContainer.style.position = 'fixed';
   renderContainer.style.left = '0';
