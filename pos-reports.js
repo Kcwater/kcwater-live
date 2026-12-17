@@ -20,7 +20,7 @@ function renderMonthlyRepModule() {
   // 🖥️ ប្រើ w-full max-w-[1600px] ដើម្បីឱ្យពេញអេក្រង់កុំព្យូទ័រស្មើស្អាត
   area.innerHTML = '<div class="w-full max-w-[1600px] mx-auto space-y-3.5 px-1 sm:px-2">' +
     // របារប្តូរផ្ទាំង ៣ (របាយការណ៍សរុប vs កាតគ្រីម៉ូយ vs ប្រវត្តិលក់តាមថ្ងៃ)
-    '<div class="flex flex-wrap bg-white p-1 rounded-2xl border shadow-xs gap-1.5 text-xs font-bold">' +
+    '<div class="no-print flex flex-wrap bg-white p-1 rounded-2xl border shadow-xs gap-1.5 text-xs font-bold">' +
       '<button id="tabBtnCompany" onclick="switchRepTab(\'company\')" class="flex-1 py-2 sm:py-2.5 px-2 rounded-xl transition-all bg-green-700 text-white shadow-md flex items-center justify-center gap-1.5 whitespace-nowrap">' +
         '<i class="fas fa-chart-line"></i> របាយការណ៍អាជីវកម្មសរុប' +
       '</button>' +
@@ -109,7 +109,7 @@ function renderMonthlyRepModule() {
 
     // 👤 កាតកាតគ្រីអតិថិជន & Walk-in
     '<div id="secCustomerRep" class="space-y-3.5 hidden">' +
-      '<div class="card border-t-4 border-green-700 shadow-xl p-4 sm:p-5 mb-0 bg-white">' +
+      '<div class="no-print card border-t-4 border-green-700 shadow-xl p-4 sm:p-5 mb-0 bg-white">' +
         '<h3 class="font-extrabold text-green-900 text-xs sm:text-base mb-2.5 flex items-center gap-1.5">' +
           '<i class="fas fa-file-invoice text-green-600"></i>ស្វែងរកកាតគ្រីអតិថិជន & ការលក់នៅកន្លែង (Walk-in)' +
         '</h3>' +
@@ -951,13 +951,46 @@ function renderStatementReportUI() {
       '</div>';
     }
 
-    var qrVisualHtml = (dynQr && dynQr.qrTableHtml)
-      ? dynQr.qrTableHtml
-      : (dynQr && dynQr.qrDataUrl
-          ? ('<img src="' + dynQr.qrDataUrl + '" class="w-36 h-36 mx-auto block">')
-          : ((typeof storeAbaQrCodeBase64 !== 'undefined' && storeAbaQrCodeBase64)
-              ? ('<img src="' + storeAbaQrCodeBase64 + '" class="w-36 h-36 mx-auto block">')
-              : ''));
+    var qrVisualHtml = '';
+    if (dynQr && dynQr.khqr && typeof window.qrcode === 'function') {
+      try {
+        var qrObj = window.qrcode(0, 'M');
+        qrObj.addData(dynQr.khqr, 'Byte');
+        qrObj.make();
+        var qCount = qrObj.getModuleCount();
+        var qSize = 420;
+        var qPad = 12;
+        var qCv = document.createElement('canvas');
+        qCv.width = qSize;
+        qCv.height = qSize;
+        var qCtx = qCv.getContext('2d');
+        qCtx.fillStyle = '#ffffff';
+        qCtx.fillRect(0, 0, qSize, qSize);
+        var qCell = (qSize - qPad * 2) / qCount;
+        qCtx.fillStyle = '#0f172a';
+        for (var qrR = 0; qrR < qCount; qrR++) {
+          for (var qrC = 0; qrC < qCount; qrC++) {
+            if (qrObj.isDark(qrR, qrC)) {
+              var qx1 = Math.floor(qPad + qrC * qCell);
+              var qy1 = Math.floor(qPad + qrR * qCell);
+              var qx2 = Math.ceil(qPad + (qrC + 1) * qCell);
+              var qy2 = Math.ceil(qPad + (qrR + 1) * qCell);
+              qCtx.fillRect(qx1, qy1, qx2 - qx1, qy2 - qy1);
+            }
+          }
+        }
+        qrVisualHtml = '<img src="' + qCv.toDataURL('image/png') + '" class="w-36 h-36 mx-auto block" alt="KHQR">';
+      } catch (_) {}
+    }
+    if (!qrVisualHtml) {
+      qrVisualHtml = (dynQr && dynQr.qrDataUrl)
+        ? ('<img src="' + dynQr.qrDataUrl + '" class="w-36 h-36 mx-auto block" alt="KHQR">')
+        : ((dynQr && dynQr.qrTableHtml)
+            ? dynQr.qrTableHtml
+            : ((typeof storeAbaQrCodeBase64 !== 'undefined' && storeAbaQrCodeBase64)
+                ? ('<img src="' + storeAbaQrCodeBase64 + '" class="w-36 h-36 mx-auto block" alt="KHQR">')
+                : ''));
+    }
     if (qrVisualHtml) {
       var qrMainAmt = dynQr ? dynQr.amountDisplay : ('៛ ' + balDue.toLocaleString());
       var qrAltAmt = (stmtQrCurrency === 'USD' && dynQr)
@@ -969,7 +1002,7 @@ function renderStatementReportUI() {
 
       stmtQrSectionHtml = '<div class="p-3.5 bg-blue-50/70 border-t border-blue-200 text-center space-y-1.5">' +
         '<div class="text-xs font-black text-blue-950">📲 ស្កេន KHQR ដើម្បីទូទាត់បំណុល (ឬបង់លុយសុទ្ធក៏បាន)</div>' +
-        '<div class="inline-block bg-white p-2 rounded-2xl border border-blue-200 shadow-xs">' +
+        '<div id="stmtQrVisualBox" class="inline-block bg-white p-2 rounded-2xl border border-blue-200 shadow-xs">' +
           qrVisualHtml +
         '</div>' +
         '<div class="text-sm font-black text-blue-800">' + qrMainAmt + ' <span class="text-xs font-bold text-slate-500">(' + qrAltAmt + ')</span></div>' +
@@ -979,10 +1012,12 @@ function renderStatementReportUI() {
   }
 
   container.innerHTML = '<div class="space-y-3 mt-4">' +
-    alertBannerHtml +
-    prodSummaryHtml +
-    filterTabsHtml +
-    qrToggleBarHtml +
+    '<div class="no-print space-y-3">' +
+      alertBannerHtml +
+      prodSummaryHtml +
+      filterTabsHtml +
+      qrToggleBarHtml +
+    '</div>' +
 
     '<div id="statementPrintableArea" class="card p-0 overflow-hidden shadow-2xl border border-gray-200 mb-0 bg-white">' +
       '<div class="bg-green-800 text-white p-5 text-center">' +
@@ -1009,40 +1044,295 @@ function renderStatementReportUI() {
       stmtQrSectionHtml +
     '</div>' +
 
-    '<div class="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">' +
+    '<div class="no-print grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">' +
       '<button onclick="downloadStatementPDF()" class="py-3 bg-red-600 hover:bg-red-700 text-white rounded-xl font-bold text-xs shadow flex items-center justify-center gap-1.5 active:scale-95 transition"><i class="fas fa-file-pdf"></i> ទាញយក PDF A4</button>' +
       '<button onclick="downloadStatementPNG()" class="py-3 bg-gray-800 hover:bg-gray-900 text-white rounded-xl font-bold text-xs shadow flex items-center justify-center gap-1.5 active:scale-95 transition"><i class="fas fa-image"></i> ទាញយក PNG</button>' +
       '<button onclick="shareStatementPNG()" class="py-3 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold text-xs shadow flex items-center justify-center gap-1.5 active:scale-95 transition"><i class="fas fa-share-nodes"></i> ផ្ញើ Telegram</button>' +
-      '<button onclick="window.print()" class="py-3 bg-gray-600 hover:bg-gray-700 text-white rounded-xl font-bold text-xs shadow flex items-center justify-center gap-1.5 active:scale-95 transition"><i class="fas fa-print"></i> បោះពុម្ព</button>' +
+      '<button type="button" onclick="printCustomerStatement()" class="py-3 bg-gray-600 hover:bg-gray-700 text-white rounded-xl font-bold text-xs shadow flex items-center justify-center gap-1.5 active:scale-95 transition"><i class="fas fa-print"></i> បោះពុម្ព</button>' +
     '</div>' +
   '</div>';
 }
-function downloadStatementPNG() {
-  var el = document.getElementById('statementPrintableArea');
-  if (!el) return;
-  showToast("កំពុងទាញយករូបភាព...");
-  html2canvas(el, { scale: 2.5 }).then(function(canvas) {
-    var a = document.createElement('a');
-    a.download = 'Statement-' + stmtDataCache.custName + '.png';
-    a.href = canvas.toDataURL("image/png");
-    a.click();
-    showToast("បានទាញយកកាតគ្រីជោគជ័យ!", "success");
-  });
+function copyLiveCanvasesToImages(liveEl, cloneEl) {
+  if (!liveEl || !cloneEl) return;
+  var liveCanvases = liveEl.querySelectorAll('canvas');
+  var cloneCanvases = cloneEl.querySelectorAll('canvas');
+  for (var i = 0; i < liveCanvases.length && i < cloneCanvases.length; i++) {
+    var lc = liveCanvases[i];
+    var cc = cloneCanvases[i];
+    if (!lc || !cc || lc.width === 0 || lc.height === 0) continue;
+    try {
+      var img = document.createElement('img');
+      img.src = lc.toDataURL('image/png');
+      img.style.width = (lc.offsetWidth || 144) + 'px';
+      img.style.height = (lc.offsetHeight || 144) + 'px';
+      img.style.display = 'block';
+      img.style.margin = '0 auto';
+      img.style.imageRendering = 'pixelated';
+      cc.parentNode.replaceChild(img, cc);
+    } catch (_) {}
+  }
 }
 
-function shareStatementPNG() {
+async function rasterizeStmtQrTables(rootEl) {
+  if (!rootEl) return;
+
+  // ១. បម្លែង Table QR (រកទាំងក្នុង #stmtQrVisualBox និង Table 21x21+ ដែលគ្មាន <th>)
+  var tables = Array.prototype.slice.call(rootEl.querySelectorAll('table')).filter(function(tbl) {
+    if (tbl.closest && tbl.closest('#stmtQrVisualBox')) return true;
+    return tbl.rows && tbl.rows.length >= 21 && !tbl.querySelector('th');
+  });
+
+  tables.forEach(function(tbl) {
+    if (!tbl.rows || tbl.rows.length === 0) return;
+    var rCount = tbl.rows.length;
+    var cCount = tbl.rows[0].cells.length || rCount;
+    var maxSide = Math.max(rCount, cCount);
+    var cell = Math.max(4, Math.floor(240 / maxSide));
+    var dim = cell * maxSide;
+    var c = document.createElement('canvas');
+    c.width = dim;
+    c.height = dim;
+    var ctx = c.getContext('2d');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, dim, dim);
+    for (var r = 0; r < rCount; r++) {
+      var cells = tbl.rows[r].cells;
+      for (var col = 0; col < cells.length; col++) {
+        var td = cells[col];
+        var bg = (getComputedStyle(td).backgroundColor || '').replace(/\s+/g, '').toLowerCase();
+        var inlineBg = (td.style && (td.style.backgroundColor || td.style.background) || '').trim().toLowerCase();
+        var attrBg = (td.getAttribute('bgcolor') || '').trim().toLowerCase();
+        var isDark = (bg && bg !== 'rgba(0,0,0,0)' && bg !== 'transparent' && bg !== 'rgb(255,255,255)')
+          || (inlineBg && inlineBg !== 'transparent' && inlineBg !== '#fff' && inlineBg !== '#ffffff' && inlineBg !== 'white')
+          || (attrBg && attrBg !== '#fff' && attrBg !== '#ffffff' && attrBg !== 'white');
+        if (isDark) {
+          ctx.fillStyle = (bg && bg !== 'rgba(0,0,0,0)' && bg !== 'transparent') ? bg : '#000000';
+          ctx.fillRect(col * cell, r * cell, cell, cell);
+        }
+      }
+    }
+    var img = document.createElement('img');
+    img.src = c.toDataURL('image/png');
+    img.alt = 'KHQR';
+    img.style.width = '144px';
+    img.style.height = '144px';
+    img.style.display = 'block';
+    img.style.margin = '0 auto';
+    img.style.imageRendering = 'pixelated';
+    tbl.parentNode.replaceChild(img, tbl);
+  });
+
+  // ២. បម្លែង <svg> QR (បើមាន) ទៅជា PNG <img>
+  var qrBox = rootEl.querySelector('#stmtQrVisualBox');
+  if (qrBox) {
+    var svgs = Array.prototype.slice.call(qrBox.querySelectorAll('svg'));
+    for (var sIdx = 0; sIdx < svgs.length; sIdx++) {
+      var svg = svgs[sIdx];
+      try {
+        var xml = new XMLSerializer().serializeToString(svg);
+        var svgUrl = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(xml);
+        await new Promise(function(resolve) {
+          var tmp = new Image();
+          tmp.onload = function() {
+            var c = document.createElement('canvas');
+            c.width = 240; c.height = 240;
+            var ctx = c.getContext('2d');
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, 240, 240);
+            ctx.drawImage(tmp, 0, 0, 240, 240);
+            var outImg = document.createElement('img');
+            outImg.src = c.toDataURL('image/png');
+            outImg.style.width = '144px';
+            outImg.style.height = '144px';
+            outImg.style.display = 'block';
+            outImg.style.margin = '0 auto';
+            svg.parentNode.replaceChild(outImg, svg);
+            resolve();
+          };
+          tmp.onerror = resolve;
+          tmp.src = svgUrl;
+        });
+      } catch (_) {}
+    }
+
+    // ៣. បម្លែង <img> ក្នុងប្រអប់ QR (ដូចជា GIF ឬ SVG data URL) ទៅជា PNG សុទ្ធ
+    var qrImgs = Array.prototype.slice.call(qrBox.querySelectorAll('img'));
+    for (var qIdx = 0; qIdx < qrImgs.length; qIdx++) {
+      var qImg = qrImgs[qIdx];
+      if (!qImg.src || qImg.src.indexOf('data:image/png') === 0) continue;
+      await new Promise(function(resolve) {
+        var tmp = new Image();
+        if (/^https?:/i.test(qImg.src)) tmp.crossOrigin = 'anonymous';
+        tmp.onload = function() {
+          try {
+            var c = document.createElement('canvas');
+            c.width = Math.max(tmp.naturalWidth || 240, 240);
+            c.height = Math.max(tmp.naturalHeight || 240, 240);
+            var ctx = c.getContext('2d');
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, c.width, c.height);
+            ctx.imageSmoothingEnabled = false;
+            ctx.drawImage(tmp, 0, 0, c.width, c.height);
+            qImg.src = c.toDataURL('image/png');
+          } catch (_) {}
+          resolve();
+        };
+        tmp.onerror = resolve;
+        tmp.src = qImg.src;
+      });
+    }
+  }
+}
+
+function waitStmtImagesReady(rootEl) {
+  var imgs = rootEl ? Array.prototype.slice.call(rootEl.querySelectorAll('img')) : [];
+  return Promise.all(imgs.map(function(img) {
+    if (img.src && /^https?:/i.test(img.src) && !img.crossOrigin) {
+      img.crossOrigin = 'anonymous';
+    }
+    if (img.complete && img.naturalWidth > 0) {
+      return img.decode ? img.decode().catch(function() {}) : Promise.resolve();
+    }
+    return new Promise(function(resolve) {
+      var timer = setTimeout(resolve, 4000);
+      img.onload = function() { clearTimeout(timer); resolve(); };
+      img.onerror = function() { clearTimeout(timer); resolve(); };
+    });
+  }));
+}
+
+async function captureStatementCanvas() {
+  var el = document.getElementById('statementPrintableArea');
+  if (!el) return null;
+
+  var host = document.createElement('div');
+  host.style.position = 'absolute';
+  host.style.left = '-9999px';
+  host.style.top = '0';
+  host.style.width = Math.max(el.offsetWidth || 0, 680) + 'px';
+  host.style.background = '#ffffff';
+  host.style.padding = '0';
+
+  var clone = el.cloneNode(true);
+  clone.style.margin = '0';
+  clone.style.width = '100%';
+  clone.style.lineHeight = '1.65';
+  clone.querySelectorAll('.overflow-x-auto').forEach(function(sc) {
+    sc.style.overflow = 'visible';
+  });
+
+  copyLiveCanvasesToImages(el, clone);
+  host.appendChild(clone);
+  document.body.appendChild(host);
+
+  try {
+    await rasterizeStmtQrTables(clone);
+    await waitStmtImagesReady(clone);
+    return await html2canvas(clone, {
+      scale: 2.5,
+      useCORS: true,
+      backgroundColor: '#ffffff',
+      scrollX: 0,
+      scrollY: 0
+    });
+  } finally {
+    host.remove();
+  }
+}
+async function downloadStatementPNG() {
+  if (!stmtDataCache) return;
+  showToast("កំពុងទាញយករូបភាព...");
+  try {
+    var canvas = await captureStatementCanvas();
+    if (!canvas) return;
+    var blob = await new Promise(function(res) { canvas.toBlob(res, 'image/png'); });
+    canvas.width = 0; canvas.height = 0;
+    if (!blob) throw new Error("មិនអាចបង្កើតរូបភាពបានទេ");
+    var url = URL.createObjectURL(blob);
+    var safeName = String(stmtDataCache.custName || 'Customer').replace(/[\\/:*?"<>|]/g, '-');
+    var a = document.createElement('a');
+    a.download = 'Statement-' + safeName + '.png';
+    a.href = url;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function() { URL.revokeObjectURL(url); }, 4000);
+    showToast("បានទាញយកកាតគ្រីជោគជ័យ!", "success");
+  } catch (err) {
+    showToast("បរាជ័យទាញយក PNG៖ " + (err.message || err), "error");
+  }
+}
+
+async function shareStatementPNG() {
+  if (!stmtDataCache) return;
+  showToast("កំពុងរៀបចំរូបភាពផ្ញើ Telegram...");
+  try {
+    var canvas = await captureStatementCanvas();
+    if (!canvas) return;
+    var blob = await new Promise(function(res) { canvas.toBlob(res, 'image/png'); });
+    canvas.width = 0; canvas.height = 0;
+    if (!blob) throw new Error("មិនអាចបង្កើតរូបភាពបានទេ");
+
+    var safeName = String(stmtDataCache.custName || 'Customer').replace(/[\\/:*?"<>|]/g, '-');
+    var fname = 'Statement-' + safeName + '.png';
+    var file = new File([blob], fname, { type: 'image/png' });
+
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file], title: 'កាតគ្រី KC WATER - ' + stmtDataCache.custName });
+        return;
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;
+      }
+    }
+
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.download = fname;
+    a.href = url;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function() { URL.revokeObjectURL(url); }, 4000);
+    showToast("✓ បានទាញយករូបកាតគ្រី (សូមបើក Telegram រួចជ្រើសរូបនេះផ្ញើជូនភ្ញៀវ)", "success");
+  } catch (err) {
+    showToast("បរាជ័យផ្ញើរូបភាព៖ " + (err.message || err), "error");
+  }
+}
+
+async function printCustomerStatement() {
   var el = document.getElementById('statementPrintableArea');
   if (!el) return;
-  html2canvas(el, { scale: 2.5 }).then(function(canvas) {
-    var img = canvas.toDataURL("image/png");
-    if (navigator.share) {
-      fetch(img).then(r => r.blob()).then(blob => {
-        navigator.share({ files: [new File([blob], 'Statement.png', { type: 'image/png' })], title: 'កាតគ្រី KC WATER' });
-      });
-    } else {
-      downloadStatementPNG();
-    }
-  });
+
+  var mount = document.getElementById('kcPrintMount');
+  if (!mount) {
+    mount = document.createElement('div');
+    mount.id = 'kcPrintMount';
+    document.body.appendChild(mount);
+  }
+  mount.innerHTML = '';
+  var clone = el.cloneNode(true);
+  copyLiveCanvasesToImages(el, clone);
+  mount.appendChild(clone);
+
+  await rasterizeStmtQrTables(mount);
+  await waitStmtImagesReady(mount);
+
+  var cleanup = function() {
+    document.body.classList.remove('kc-printing-statement');
+    mount.innerHTML = '';
+    window.removeEventListener('afterprint', onAfterPrint);
+  };
+  var onAfterPrint = function() {
+    setTimeout(cleanup, 400);
+  };
+
+  window.addEventListener('afterprint', onAfterPrint);
+  document.body.classList.add('kc-printing-statement');
+  setTimeout(function() {
+    window.print();
+    setTimeout(cleanup, 2500);
+  }, 80);
 }
 function downloadStatementPDF() {
   var res = stmtDataCache;
@@ -1094,16 +1384,22 @@ function downloadStatementPDF() {
     var dynQr = (typeof kcBuildDynamicKhqr === 'function')
       ? kcBuildDynamicKhqr(stmtQrCurrency, balDue, billCode, 365)
       : null;
-    var qrSrc = (dynQr && dynQr.qrDataUrl) ? dynQr.qrDataUrl : ((typeof storeAbaQrCodeBase64 !== 'undefined' && storeAbaQrCodeBase64) ? storeAbaQrCodeBase64 : '');
-    if (qrSrc) {
-      qrHtml = '<div style="margin-top:10px; text-align:center; padding:8px; border:1px solid #cbd5e1; border-radius:8px; background:#f8fafc;">' +
+    var qrVisual = (dynQr && dynQr.qrDataUrl)
+      ? ('<img src="' + dynQr.qrDataUrl + '" style="width:120px; height:120px; display:block; margin:0 auto;">')
+      : ((dynQr && dynQr.qrTableHtml)
+          ? ('<div style="display:inline-block; background:#fff; padding:4px;">' + dynQr.qrTableHtml + '</div>')
+          : ((typeof storeAbaQrCodeBase64 !== 'undefined' && storeAbaQrCodeBase64)
+              ? ('<img src="' + storeAbaQrCodeBase64 + '" style="width:120px; height:120px; display:block; margin:0 auto;">')
+              : ''));
+    if (qrVisual) {
+      qrHtml = '<div class="pdf-keep" style="margin-top:10px; text-align:center; padding:8px; border:1px solid #cbd5e1; border-radius:8px; background:#f8fafc; break-inside:avoid; page-break-inside:avoid;">' +
         '<div style="font-weight:bold; font-size:10px; color:#1e3a8a; margin-bottom:4px;">📲 ស្កេន KHQR ដើម្បីទូទាត់បំណុល (' + (dynQr ? dynQr.amountDisplay : ('៛ ' + balDue.toLocaleString())) + ')</div>' +
-        '<img src="' + qrSrc + '" style="width:120px; height:120px; display:block; margin:0 auto;">' +
+        qrVisual +
       '</div>';
     }
   }
 
-  var templateHtml = '<div id="pdf-export-template" style="width:190mm; padding:12px; background:#ffffff; color:#0f172a; font-family:\'Battambang\', sans-serif; font-size:10.5px; line-height:1.5;">' +
+  var templateHtml = '<div id="pdf-export-template" style="width:190mm; padding:10px; background:#ffffff; color:#0f172a; font-family:\'Battambang\', sans-serif; font-size:10.5px; line-height:1.5;">' +
     '<div style="text-align:center; background:#166534; color:#ffffff; padding:12px; border-radius:8px; margin-bottom:10px;">' +
       '<div style="font-size:15px; font-weight:900;">KC WATER - កាតគ្រីអតិថិជន (STATEMENT)</div>' +
       '<div style="font-size:11px; font-weight:bold; margin-top:2px;">អតិថិជន៖ ' + safeEsc(res.custName) + '</div>' +
@@ -1119,7 +1415,7 @@ function downloadStatementPDF() {
       '<tbody>' + (rowsHtml || '<tr><td colspan="7" style="padding:10px; text-align:center; color:#94a3b8;">គ្មានទិន្នន័យ</td></tr>') + '</tbody>' +
     '</table>' +
     payRowsHtml +
-    '<div style="margin-top:10px; padding:10px; background:#f0fdf4; border:1px solid #bbf7d0; border-radius:6px; font-weight:bold;">' +
+    '<div class="pdf-keep" style="margin-top:10px; padding:10px; background:#f0fdf4; border:1px solid #bbf7d0; border-radius:6px; font-weight:bold; break-inside:avoid; page-break-inside:avoid;">' +
       '<div style="display:flex; justify-content:space-between;"><span>សរុបទំនិញដកថ្មី (+)៖</span><span>៛ ' + Number(res.totalPurchased || 0).toLocaleString() + '</span></div>' +
       '<div style="display:flex; justify-content:space-between; color:#1d4ed8;"><span>សរុបប្រាក់បានសង (-)៖</span><span>-៛ ' + Number(res.totalPaid || 0).toLocaleString() + '</span></div>' +
       '<div style="display:flex; justify-content:space-between; font-size:13px; color:#14532d; border-top:1px solid #86efac; padding-top:4px; margin-top:4px;"><span>សរុបបំណុលនៅសល់ (=)៖</span><span>៛ ' + Number(res.finalBalance || 0).toLocaleString() + '</span></div>' +
@@ -1128,22 +1424,23 @@ function downloadStatementPDF() {
   '</div>';
 
   var renderContainer = document.createElement('div');
-  renderContainer.style.position = 'fixed';
-  renderContainer.style.left = '0';
+  renderContainer.style.position = 'absolute';
+  renderContainer.style.left = '-9999px';
   renderContainer.style.top = '0';
-  renderContainer.style.zIndex = '-9999';
+  renderContainer.style.width = '190mm';
   renderContainer.style.background = '#ffffff';
   renderContainer.innerHTML = templateHtml;
   document.body.appendChild(renderContainer);
 
   var elementToPdf = document.getElementById('pdf-export-template');
+  var safeFileName = String(res.custName || 'Customer').replace(/[\\/:*?"<>|]/g, '-');
   var opt = {
     margin: [8, 8, 8, 8],
-    filename: 'KC-Statement-' + res.custName + '-' + res.ed + '.pdf',
-    image: { type: 'jpeg', quality: 0.98 },
-    html2canvas: { scale: 2, useCORS: true, letterRendering: false },
+    filename: 'KC-Statement-' + safeFileName + '-' + (res.ed || '') + '.pdf',
+    image: { type: 'jpeg', quality: 0.96 },
+    html2canvas: { scale: 2, useCORS: true, scrollX: 0, scrollY: 0, backgroundColor: '#ffffff' },
     jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
-    pagebreak: { mode: ['avoid-all', 'css', 'legacy'] }
+    pagebreak: { mode: ['css', 'legacy'], avoid: ['tr', '.pdf-keep'] }
   };
 
   var pdfImgs = elementToPdf ? Array.prototype.slice.call(elementToPdf.querySelectorAll('img')) : [];
