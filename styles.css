@@ -93,3 +93,43 @@ body {
   .sidebar { position: fixed; } 
   #sidebarBackdrop { display: none !important; }
 }
+
+#kcPrintMount { display: none; }
+
+/* === 🖨️ PRINT A4 STATEMENT ONLY (លាក់គ្រប់របារទាំងអស់ រួមទាំង TEST MODE & លក់រហ័ស) === */
+@media print {
+  @page { size: A4 portrait; margin: 10mm; }
+  * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+  body { background: #ffffff !important; margin: 0 !important; padding: 0 !important; }
+  body.kc-printing-statement > *:not(#kcPrintMount) {
+    display: none !important;
+  }
+  body.kc-printing-statement #kcPrintMount {
+    display: block !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+  #mainApp > nav,
+  #sidebar,
+  #sidebarBackdrop,
+  #toast,
+  #posInstallBanner,
+  #posIosGuideModal,
+  #telegramBreakoutModalPos,
+  #hidden_receipt_canvas,
+  #floatingQuickSaleFab,
+  .no-print {
+    display: none !important;
+  }
+  #contentArea { padding: 0 !important; margin: 0 !important; overflow: visible !important; }
+  #statementPrintableArea {
+    box-shadow: none !important;
+    border: 1px solid #cbd5e1 !important;
+    border-radius: 12px !important;
+    margin: 0 !important;
+    width: 100% !important;
+  }
+  #statementPrintableArea .overflow-x-auto { overflow: visible !important; }
+  #statementPrintableArea tr { break-inside: avoid !important; page-break-inside: avoid !important; }
+}
