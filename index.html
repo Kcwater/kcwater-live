@@ -189,6 +189,62 @@
       } catch(e) {}
     }
 
+    function getStoreInstallRedirectUrl() {
+      try {
+        var u = new URL(window.location.href);
+        u.searchParams.set('install_app', '1');
+        return u.toString();
+      } catch(e) {
+        return window.location.origin + window.location.pathname + '?install_app=1';
+      }
+    }
+
+    function handleStoreBreakoutClick(event) {
+      var targetUrl = getStoreInstallRedirectUrl();
+      if (window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData && typeof window.Telegram.WebApp.openLink === 'function') {
+        if (event) event.preventDefault();
+        window.Telegram.WebApp.openLink(targetUrl);
+        return false;
+      }
+      return true;
+    }
+
+    function openStoreBreakoutModal() {
+      var ua = (navigator.userAgent || navigator.vendor || window.opera || '').toLowerCase();
+      var isAndroid = ua.includes('android');
+      var hasTgMiniApp = !!(window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData);
+
+      var modal = document.getElementById('messengerBreakoutModalStore');
+      var btn = document.getElementById('btnDirectChromeIntentStore');
+      var titleEl = document.getElementById('breakoutStoreTitle');
+      var iconEl = document.getElementById('breakoutStoreIcon');
+      if (!modal) return;
+
+      var targetUrl = getStoreInstallRedirectUrl();
+      modal.classList.remove('hidden');
+
+      if (btn && (isAndroid || hasTgMiniApp)) {
+        btn.classList.remove('hidden');
+        btn.onclick = handleStoreBreakoutClick;
+        if (hasTgMiniApp) {
+          btn.href = targetUrl;
+          btn.innerHTML = isAndroid
+            ? '<i class="fab fa-chrome text-yellow-300 text-base"></i> 🚀 បើកក្នុង Chrome ដើម្បីដំឡើង App'
+            : '<i class="fab fa-safari text-yellow-300 text-base"></i> 🚀 បើកក្នុង Safari ដើម្បីដំឡើង App';
+          if (titleEl) titleEl.innerText = isAndroid ? "សូមបើកក្នុង Google Chrome" : "សូមបើកក្នុង Safari (iPhone)";
+          if (iconEl) iconEl.className = isAndroid ? "fab fa-chrome text-emerald-700 animate-bounce" : "fab fa-safari text-blue-600 animate-bounce";
+        } else {
+          var cleanUrl = targetUrl.replace(/^https?:\/\//, '');
+          var fallbackUrl = encodeURIComponent(targetUrl);
+          btn.href = "intent://" + cleanUrl + "#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=" + fallbackUrl + ";end";
+        }
+      } else {
+        if (btn) btn.classList.add('hidden');
+        if (titleEl) titleEl.innerText = "សូមបើកក្នុង Safari (iPhone)";
+        if (iconEl) iconEl.className = "fab fa-safari text-blue-600 animate-bounce";
+      }
+    }
+
     (function() {
       // 🤖 ១. ភ្ជាប់ទំនាក់ទំនងជាមួយ Telegram Mini App ឱ្យដំណើរការពេញអេក្រង់ទូរស័ព្ទ
       if (window.Telegram && window.Telegram.WebApp) {
@@ -198,30 +254,14 @@
         } catch(e) {}
       }
 
-      // 💬 ២. ពិនិត្យបង្ហាញ Pop-up សួរទៅ Browser ពេលភ្ញៀវបើកតាម Messenger / Facebook / IG
+      // 💬 ២. ពិនិត្យបង្ហាញ Pop-up សួរទៅ Browser ពេលភ្ញៀវបើកតាម Messenger / Facebook / IG / លីងឆាត Telegram
       var ua = (navigator.userAgent || navigator.vendor || window.opera || '').toLowerCase();
-      var isAndroid = ua.includes('android');
       var isMeta = ua.includes('fban') || ua.includes('fbios') || ua.includes('messenger') || ua.includes('fb_iab') || ua.includes('instagram');
+      var hasTgMiniApp = !!(window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData);
+      var isTgChatBrowser = ua.includes('telegram') && !hasTgMiniApp;
 
-      if (isMeta) {
-        window.addEventListener('DOMContentLoaded', function() {
-          var modal = document.getElementById('messengerBreakoutModalStore');
-          var btn = document.getElementById('btnDirectChromeIntentStore');
-          var titleEl = document.getElementById('breakoutStoreTitle');
-          var iconEl = document.getElementById('breakoutStoreIcon');
-          if (modal) modal.classList.remove('hidden');
-
-          if (btn && isAndroid) {
-            var targetUrl = window.location.href;
-            var cleanUrl = targetUrl.replace(/^https?:\/\//, '');
-            var fallbackUrl = encodeURIComponent(targetUrl);
-            btn.href = "intent://" + cleanUrl + "#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=" + fallbackUrl + ";end";
-          } else {
-            if (btn) btn.classList.add('hidden');
-            if (titleEl) titleEl.innerText = "សូមបើកក្នុង Safari (iPhone)";
-            if (iconEl) iconEl.className = "fab fa-safari text-blue-600 animate-bounce";
-          }
-        });
+      if (isMeta || isTgChatBrowser) {
+        window.addEventListener('DOMContentLoaded', openStoreBreakoutModal);
       }
     })();
   </script>
@@ -4251,7 +4291,7 @@ function openShareStoreModal() {
   if (modal) modal.classList.remove('hidden');
 }
 
-// 📥 មុខងារទាញយករូប QR ដែលកំពុងបង្ហាញ (Telegram ឬ Website) ទុកក្នុងទូរស័ព្ទ
+// 📥 មុខងារទាញយករូប QR ដែលកំពុងបង្ហាញ (មានស្លាកឈ្មោះ Telegram ឬ Website ច្បាស់លើរូប ១០០%)
 async function downloadShareStoreQr() {
   var qrImg = document.getElementById('shareStoreQrImage');
   if (!qrImg || !qrImg.src) return;
@@ -4260,20 +4300,70 @@ async function downloadShareStoreQr() {
   var oldBtnHtml = btn ? btn.innerHTML : '';
   if (btn) btn.innerHTML = '<i class="fas fa-spinner fa-spin mr-1"></i> កំពុងទាញយក...';
 
-  var fileName = (activeShareQrTab === 'TG') ? 'KC-MART-Telegram-QR.png' : 'KC-MART-Website-QR.png';
+  var isTg = (activeShareQrTab === 'TG');
+  var fileName = isTg ? 'KC-MART-Telegram-QR.png' : 'KC-MART-Website-QR.png';
+  var headerColor = isTg ? '#0284c7' : '#047857';
+  var typeTitleEn = isTg ? 'TELEGRAM MINI APP' : 'WEBSITE KC MART';
+  var typeTitleKh = isTg ? 'ស្កេនចូល Telegram Mini App' : 'ស្កេនចូល Website KC Mart';
+  var shortLink = isTg ? 't.me/KC_water_pos_bot/app' : (window.location.host || 'kcwater-live.vercel.app');
 
   try {
     var canvas = document.createElement('canvas');
     var ctx = canvas.getContext('2d');
     var img = new Image();
-    img.crossOrigin = 'anonymous';
+    if (!qrImg.src.startsWith('data:')) {
+      img.crossOrigin = 'anonymous';
+    }
 
     img.onload = function() {
-      canvas.width = 400;
-      canvas.height = 400;
-      ctx.fillStyle = "#ffffff";
+      canvas.width = 500;
+      canvas.height = 580;
+
+      // ផ្ទៃកាតពណ៌ស & ស៊ុមពណ៌សម្គាល់ (ខៀវ Telegram / បៃតង Website)
+      ctx.fillStyle = '#ffffff';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
-      ctx.drawImage(img, 20, 20, 360, 360);
+
+      ctx.fillStyle = headerColor;
+      ctx.fillRect(0, 0, canvas.width, 96);
+
+      ctx.strokeStyle = headerColor;
+      ctx.lineWidth = 8;
+      ctx.strokeRect(4, 4, canvas.width - 8, canvas.height - 8);
+
+      // អក្សរក្បាលកាត
+      ctx.fillStyle = '#ffffff';
+      ctx.textAlign = 'center';
+      ctx.font = 'bold 28px "Plus Jakarta Sans", sans-serif';
+      ctx.fillText('KC MART', canvas.width / 2, 40);
+
+      ctx.font = 'bold 20px "Plus Jakarta Sans", sans-serif';
+      ctx.fillText(typeTitleEn, canvas.width / 2, 74);
+
+      // គូររូប QR ចំកណ្តាល (រក្សាខ្នាតដើមមិនឱ្យខូចទ្រង់ទ្រាយ)
+      var boxSize = 330;
+      var boxX = (canvas.width - boxSize) / 2;
+      var boxY = 116;
+      var iw = img.naturalWidth || boxSize;
+      var ih = img.naturalHeight || boxSize;
+      var scale = Math.min(boxSize / iw, boxSize / ih);
+      var drawW = iw * scale;
+      var drawH = ih * scale;
+      var drawX = boxX + (boxSize - drawW) / 2;
+      var drawY = boxY + (boxSize - drawH) / 2;
+      ctx.drawImage(img, drawX, drawY, drawW, drawH);
+
+      // អក្សរបាតកាតបញ្ជាក់ឈ្មោះច្បាស់លាស់
+      ctx.fillStyle = headerColor;
+      ctx.font = 'bold 22px "Battambang", "Plus Jakarta Sans", sans-serif';
+      ctx.fillText(typeTitleKh, canvas.width / 2, 486);
+
+      ctx.fillStyle = '#475569';
+      ctx.font = 'bold 16px "Plus Jakarta Sans", monospace';
+      ctx.fillText(shortLink, canvas.width / 2, 522);
+
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = '13px "Battambang", "Plus Jakarta Sans", sans-serif';
+      ctx.fillText('ទឹកពិសាបរិសុទ្ធ & ទំនិញទូទៅ (ប៉ោយប៉ែត)', canvas.width / 2, 552);
 
       var dataUrl = canvas.toDataURL('image/png');
       var a = document.createElement('a');
@@ -4305,6 +4395,7 @@ async function downloadShareStoreQr() {
     window.open(qrImg.src, '_blank');
   }
 }
+    
 
 function closeShareStoreModal() {
   var modal = document.getElementById('shareStoreModal');
@@ -4489,7 +4580,10 @@ function shareViaNativeSheet() {
     var isAppInStandaloneMode = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
     var uaStr = (navigator.userAgent || navigator.vendor || window.opera || '').toLowerCase();
     var isIosDevice = /iphone|ipad|ipod/.test(uaStr);
-    var isInTelegramApp = uaStr.includes('telegram') || (window.Telegram && window.Telegram.WebApp && !!window.Telegram.WebApp.initData);
+    var hasTgMiniAppInit = !!(window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData);
+    var isInTelegramApp = uaStr.includes('telegram') || hasTgMiniAppInit;
+    var isInsideInAppBrowser = isInTelegramApp || !!window.__isMetaInApp;
+    var isFromInstallRedirect = (new URLSearchParams(window.location.search).get('install_app') === '1');
 
     // 📲 ១. ចុះឈ្មោះ Service Worker ភ្លាមៗដើម្បីឱ្យ Chrome បើកសិទ្ធិដំឡើង App
     if ('serviceWorker' in navigator) {
@@ -4498,6 +4592,11 @@ function shareViaNativeSheet() {
 
     if (isAppInStandaloneMode) {
       try { localStorage.setItem('kc_mart_installed', '1'); } catch(e) {}
+    } else if (isFromInstallRedirect && !isInsideInAppBrowser) {
+      try {
+        sessionStorage.removeItem('kc_pwa_dismissed');
+        localStorage.removeItem('kc_mart_installed');
+      } catch(e) {}
     }
 
     window.addEventListener('appinstalled', function() {
@@ -4512,17 +4611,17 @@ function shareViaNativeSheet() {
       deferredPwaPrompt = e;
       window.__deferredPwaPrompt = e;
       try { localStorage.removeItem('kc_mart_installed'); } catch(err) {}
-      if (!isAppInStandaloneMode && !isInTelegramApp) {
-        setTimeout(showPwaInstallBanner, 800);
+      if (!isAppInStandaloneMode) {
+        setTimeout(showPwaInstallBanner, 300);
       }
     });
 
-    // 📲 ៣. មុខងារបង្ហាញបដា (បង្ហាញពេលមិនទាន់ដំឡើង ហើយលាក់អូតូពេលដំឡើងរួច)
+    // 📲 ៣. មុខងារបង្ហាញបដា (បង្ហាញពេលមិនទាន់ដំឡើង រួមទាំងក្នុង Telegram & Messenger)
     async function showPwaInstallBanner() {
-      if (isAppInStandaloneMode || isInTelegramApp || window.__isMetaInApp) return;
-      if (sessionStorage.getItem('kc_pwa_dismissed')) return;
+      if (isAppInStandaloneMode) return;
+      if (sessionStorage.getItem('kc_pwa_dismissed') && !(isFromInstallRedirect && !isInsideInAppBrowser)) return;
 
-      if (!deferredPwaPrompt && 'getInstalledRelatedApps' in navigator) {
+      if (!isInsideInAppBrowser && !deferredPwaPrompt && 'getInstalledRelatedApps' in navigator) {
         try {
           var relatedApps = await navigator.getInstalledRelatedApps();
           var myManifestUrl = window.location.origin + '/manifest.json';
@@ -4538,7 +4637,7 @@ function shareViaNativeSheet() {
             localStorage.removeItem('kc_mart_installed');
           }
         } catch(err) {}
-      } else if (!deferredPwaPrompt) {
+      } else if (!isInsideInAppBrowser && !deferredPwaPrompt && !isFromInstallRedirect) {
         try {
           if (localStorage.getItem('kc_mart_installed') === '1') return;
         } catch(err) {}
@@ -4549,8 +4648,17 @@ function shareViaNativeSheet() {
         banner.classList.remove('hidden');
       }
     }
+
     // ៤. ពេលភ្ញៀវចុចប៊ូតុង «ដំឡើង»
     function triggerPwaInstallAction() {
+      if (hasTgMiniAppInit && window.Telegram && window.Telegram.WebApp && typeof window.Telegram.WebApp.openLink === 'function') {
+        window.Telegram.WebApp.openLink(getStoreInstallRedirectUrl());
+        return;
+      }
+      if (isInsideInAppBrowser) {
+        if (typeof openStoreBreakoutModal === 'function') openStoreBreakoutModal();
+        return;
+      }
       if (isIosDevice) {
         openPwaIosModal();
         return;
@@ -4610,13 +4718,19 @@ function shareViaNativeSheet() {
       dismissPwaBanner();
     }
 
-    // ៥. បង្ហាញបដាដំឡើង App ក្រោយបើកទំព័រ ២ វិនាទី (ទាំង Android, PC & iPhone)
+    // ៥. បង្ហាញបដាដំឡើង App (ភ្លាមៗពេលលោតមកពី Messenger/Telegram និងបង្ហាញក្នុង App ទាំងអស់)
     window.addEventListener('DOMContentLoaded', function() {
-      if (!isAppInStandaloneMode && !isInTelegramApp && !window.__isMetaInApp && !sessionStorage.getItem('kc_pwa_dismissed')) {
-        setTimeout(showPwaInstallBanner, 2000);
+      if (isAppInStandaloneMode) return;
+      if (isFromInstallRedirect && !isInsideInAppBrowser) {
+        setTimeout(function() {
+          showPwaInstallBanner();
+          if (isIosDevice) openPwaIosModal();
+        }, 200);
+      } else if (!sessionStorage.getItem('kc_pwa_dismissed')) {
+        setTimeout(showPwaInstallBanner, 1500);
       }
     });
-
+     
     // 🔒 ៦. ចាក់សោរមិនឱ្យលោតចេញទៅ Browser ពេលកំពុងប្រើក្នុង Standalone App
     if (isAppInStandaloneMode) {
       document.addEventListener('click', function(e) {
