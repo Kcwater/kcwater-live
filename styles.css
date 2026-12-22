@@ -96,6 +96,26 @@ body {
 
 #kcPrintMount { display: none; }
 
+/* === 🔒 ចាក់សោផ្ទៃខាងក្រោយពេលបើក POPUP MODAL === */
+html.kc-modal-lock,
+body.kc-modal-lock {
+  overflow: hidden !important;
+  overscroll-behavior: none !important;
+}
+
+.fixed.inset-0 .overflow-y-auto,
+.fixed.inset-0.overflow-y-auto {
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+@media print {
+  html.kc-modal-lock,
+  body.kc-modal-lock {
+    overflow: visible !important;
+  }
+}
+
 /* === 🖨️ PRINT A4 STATEMENT ONLY (លាក់គ្រប់របារទាំងអស់ រួមទាំង TEST MODE & លក់រហ័ស) === */
 @media print {
   @page { size: A4 portrait; margin: 10mm; }
