@@ -49,7 +49,7 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
   <!-- 🎨 រចនាបថ 3D Styles (ហៅចេញពី styles.css) -->
-  <link rel="stylesheet" href="styles.css?v=20261216e">
+  <link rel="stylesheet" href="styles.css?v=20261222a">
 </head>
 <body class="bg-gray-100 overflow-x-hidden">
   <!-- 🚀 ផ្ទាំង Pop-up សួរឱ្យបុគ្គលិកបើក POS ក្នុង Google Chrome ដើម្បីដំឡើង App ប្រើ -->
@@ -506,6 +506,94 @@
         }
       }, false);
     }
+  </script>
+  <!-- 🔒 ចាក់សោផ្ទៃខាងក្រោយគ្រប់ Popup ទាំងអស់ក្នុង POS កុំឱ្យរំកិល -->
+  <script>
+    (function() {
+      function isAnyPosPopupOpen() {
+        var overlays = document.querySelectorAll('.fixed.inset-0');
+        for (var i = 0; i < overlays.length; i++) {
+          var el = overlays[i];
+          if (!el || el.id === 'sidebarBackdrop') continue;
+          if (el.closest('.hidden')) continue;
+          var st = window.getComputedStyle(el);
+          if (st.display === 'none' || st.visibility === 'hidden') continue;
+          var rect = el.getBoundingClientRect();
+          if (rect.width > 0 && rect.height > 0) return true;
+        }
+        return false;
+      }
+
+      function syncPosModalScrollLock() {
+        var shouldLock = isAnyPosPopupOpen();
+        document.documentElement.classList.toggle('kc-modal-lock', shouldLock);
+        document.body.classList.toggle('kc-modal-lock', shouldLock);
+      }
+
+      var lockSyncPending = false;
+      function schedulePosModalLockSync() {
+        if (lockSyncPending) return;
+        lockSyncPending = true;
+        requestAnimationFrame(function() {
+          lockSyncPending = false;
+          syncPosModalScrollLock();
+        });
+      }
+
+      if (window.MutationObserver) {
+        var obs = new MutationObserver(schedulePosModalLockSync);
+        obs.observe(document.body, {
+          childList: true,
+          subtree: true,
+          attributes: true,
+          attributeFilter: ['class', 'style']
+        });
+      }
+
+      var lastTouchY = 0;
+      document.addEventListener('touchstart', function(e) {
+        if (e.touches && e.touches.length === 1) {
+          lastTouchY = e.touches[0].clientY;
+        }
+      }, { passive: true });
+
+      document.addEventListener('touchmove', function(e) {
+        if (!document.body.classList.contains('kc-modal-lock')) return;
+        if (e.touches && e.touches.length > 1) return;
+
+        var target = e.target;
+        if (target && target.tagName === 'TEXTAREA' && target.scrollHeight > target.clientHeight) {
+          return;
+        }
+
+        var currentY = e.touches ? e.touches[0].clientY : lastTouchY;
+        var deltaY = currentY - lastTouchY;
+        lastTouchY = currentY;
+
+        var cur = target;
+        var canScroll = false;
+        while (cur && cur !== document.body && cur !== document.documentElement) {
+          var st = window.getComputedStyle(cur);
+          var oy = st.overflowY;
+          if ((oy === 'auto' || oy === 'scroll') && cur.scrollHeight > cur.clientHeight + 1) {
+            var atTop = cur.scrollTop <= 0;
+            var atBottom = cur.scrollTop + cur.clientHeight >= cur.scrollHeight - 1;
+            if (!((atTop && deltaY > 0) || (atBottom && deltaY < 0))) {
+              canScroll = true;
+              break;
+            }
+          }
+          cur = cur.parentElement;
+        }
+
+        if (!canScroll) {
+          e.preventDefault();
+        }
+      }, { passive: false });
+
+      window.addEventListener('DOMContentLoaded', syncPosModalScrollLock);
+      syncPosModalScrollLock();
+    })();
   </script>
 </body>
 </html>
