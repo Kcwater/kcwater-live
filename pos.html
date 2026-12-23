@@ -261,15 +261,18 @@
         <span id="modalSubtotalText" class="font-black text-base text-blue-700">0 ៛</span>
       </div>
 
-      <!-- ប៊ូតុង ២ ត្រឹមត្រូវ៖ គិតលុយភ្លាមៗ (Quick Pay) vs បញ្ចូលកន្ត្រក -->
-      <div class="grid grid-cols-2 gap-2 pt-1">
-        <button type="button" id="btnModalQuickPay" onclick="quickCheckoutSingleItem()" class="py-3 bg-gradient-to-r from-blue-600 to-indigo-700 hover:opacity-95 text-white font-black rounded-2xl text-xs shadow-md flex items-center justify-center gap-1.5 active:scale-95 transition">
-          <i class="fas fa-bolt text-yellow-300"></i> ទូទាត់រហ័ស
+      <!-- ប៊ូតុងទូទាត់រហ័ស (លុយសុទ្ធ & ABA) + បញ្ចូលកន្ត្រក -->
+      <div id="modalQuickPayRow" class="grid grid-cols-2 gap-2 pt-1">
+        <button type="button" id="btnModalQuickPay" onclick="quickCheckoutSingleItem()" class="py-3 bg-gradient-to-r from-emerald-600 to-green-700 hover:opacity-95 text-white font-black rounded-2xl text-xs shadow-md flex items-center justify-center gap-1.5 active:scale-95 transition">
+          <i class="fas fa-money-bill-wave text-yellow-300"></i> 💵 រហ័ស (សុទ្ធ)
         </button>
-        <button type="button" id="btnModalAddToCart" onclick="confirmAddToCart()" class="py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-black rounded-2xl text-xs shadow-md flex items-center justify-center gap-1.5 active:scale-95 transition">
-          <i class="fas fa-cart-plus"></i> បញ្ចូលកន្ត្រក
+        <button type="button" id="btnModalQuickPayAba" onclick="quickCheckoutAbaItem()" class="py-3 bg-gradient-to-r from-blue-600 to-indigo-700 hover:opacity-95 text-white font-black rounded-2xl text-xs shadow-md flex items-center justify-center gap-1.5 active:scale-95 transition">
+          <i class="fas fa-qrcode text-yellow-300"></i> 📱 រហ័ស (ABA)
         </button>
       </div>
+      <button type="button" id="btnModalAddToCart" onclick="confirmAddToCart()" class="w-full py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-black rounded-2xl text-xs shadow-md flex items-center justify-center gap-1.5 active:scale-95 transition">
+        <i class="fas fa-cart-plus"></i> បញ្ចូលកន្ត្រក
+      </button>
 
       <button type="button" id="btnModalAddFree" onclick="confirmAddFreeToCart()" class="w-full py-2.5 bg-amber-50 hover:bg-amber-100 text-amber-900 border-2 border-amber-300 font-black rounded-2xl text-xs shadow-2xs flex items-center justify-center gap-1.5 active:scale-95 transition hidden">
         <i class="fas fa-gift text-amber-600"></i> 🎁 ថែម Free (0 ៛ — កាត់ស្តុកអូតូ)
@@ -307,10 +310,13 @@
           </div>
           <div class="p-2 bg-white flex items-center justify-center">
             <img id="posKhqrModalImg" src="https://i.postimg.cc/DzHPhnmQ/photo-2026-09-06-20-44-57.jpg" class="w-60 h-60 mx-auto object-contain">
-          </div>
+          </div><img id="posKhqrModalImg" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1 1'%3E%3C/svg%3E" class="w-60 h-60 mx-auto object-contain">
         </div>
 
         <p id="posKhqrSubHint" class="text-[10.5px] text-slate-600 font-bold"></p>
+        <button type="button" id="btnPosKhqrConfirmSale" onclick="confirmPosKhqrWalkinSale()" class="hidden w-full py-3 bg-gradient-to-r from-emerald-600 to-green-700 hover:opacity-95 text-white font-black rounded-xl text-xs shadow-md flex items-center justify-center gap-1.5 active:scale-95 transition">
+          <i class="fas fa-circle-check"></i> ✅ ភ្ញៀវស្កេនរួច — កត់ត្រាលក់ (ABA)
+        </button>
 
         <button type="button" onclick="closePOSKHQR()" class="w-full py-2.5 bg-white hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-xs border border-slate-200 shadow-2xs active:scale-95 transition">រួចរាល់ (បិទ)</button>
       </div>
@@ -352,7 +358,7 @@
        📦 ការហៅ FILES JAVASCRIPT ដាច់ៗពីគ្នា (MODULAR SCRIPTS)
        ============================================== -->
   <script src="pos-config.js?v=20261212b"></script>
-<script src="pos-core.js?v=20261212b"></script>
+<script src="pos-core.js?v=20261222a"></script>
   <script src="pos-settlement.js?v=20261212a"></script>
   <script src="pos-orders.js"></script>
   <script src="pos-modules.js"></script>
