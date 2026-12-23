@@ -2026,7 +2026,9 @@ function openProductModal(id) {
 
   var priceInp = document.getElementById('modalPriceInput');
   if (priceInp) priceInp.onblur = onModalPriceBlur;
+  var quickPayRow = document.getElementById('modalQuickPayRow');
   var quickPayBtn = document.getElementById('btnModalQuickPay');
+  var quickPayAbaBtn = document.getElementById('btnModalQuickPayAba');
   var addToCartBtn = document.getElementById('btnModalAddToCart');
   var freeBtn = document.getElementById('btnModalAddFree');
   if (freeBtn) {
@@ -2038,6 +2040,7 @@ function openProductModal(id) {
   var currTabsRow = document.getElementById('btnModalCurr_KHR') ? document.getElementById('btnModalCurr_KHR').parentElement : null;
 
   var canEditPriceAndQuickPay = (currentUser && (currentUser.role === 'Admin' || currentUser.role === 'Seller' || currentUser.role === 'Cashier'));
+  var isWalkInCust = (!custName || custName === 'Walk-in');
 
   // 🔒 សម្រាប់ម៉ូយប្រចាំខែ Monthly៖ លាក់ប្រអប់ប្តូរលុយ ($/฿)
   if (currTabsRow) {
@@ -2057,10 +2060,9 @@ function openProductModal(id) {
     if (costHint) costHint.innerHTML = '<span class="text-amber-800 font-bold bg-amber-100 px-2 py-0.5 rounded-full text-[10px]">🔒 តម្លៃកុងត្រា: ៛ ' + Number(unitPrice).toLocaleString() + '</span>';
     if (khrQuickRow) khrQuickRow.classList.add('hidden');
     if (khrHintText) khrHintText.classList.add('hidden');
-    if (quickPayBtn) quickPayBtn.classList.add('hidden');
-    if (addToCartBtn) addToCartBtn.className = "col-span-2 py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-black rounded-2xl text-xs shadow-md flex items-center justify-center gap-1.5 active:scale-95 transition";
+    if (quickPayRow) quickPayRow.classList.add('hidden');
 
-  // 👑 ករណីទី ២៖ Admin ឬ Seller លក់ Walk-in -> អាចកែតម្លៃ អាច Quick Pay
+  // 👑 ករណីទី ២៖ Admin ឬ Seller -> អាចកែតម្លៃ អាច Quick Pay (និងស្កេន ABA ពេល Walk-in)
   } else if (canEditPriceAndQuickPay) {
     priceInp.readOnly = false;
     priceInp.value = unitPrice > 0 ? unitPrice : "";
@@ -2068,8 +2070,16 @@ function openProductModal(id) {
     priceInp.className = "w-full text-center text-xl font-black bg-white py-2.5 rounded-xl border-2 border-blue-300 focus:border-blue-600 text-blue-950 outline-none pr-8";
 
     if (costHint) costHint.innerText = "(តម្លៃដើម: " + Number(unitPrice).toLocaleString() + " " + (p.currency || 'KHR') + ")";
-    if (quickPayBtn) quickPayBtn.classList.remove('hidden');
-    if (addToCartBtn) addToCartBtn.className = "py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-black rounded-2xl text-xs shadow-md flex items-center justify-center gap-1.5 active:scale-95 transition";
+    if (quickPayRow) quickPayRow.classList.remove('hidden');
+    if (quickPayAbaBtn && quickPayBtn) {
+      if (isWalkInCust) {
+        quickPayAbaBtn.classList.remove('hidden');
+        quickPayBtn.className = "py-3 bg-gradient-to-r from-emerald-600 to-green-700 hover:opacity-95 text-white font-black rounded-2xl text-xs shadow-md flex items-center justify-center gap-1.5 active:scale-95 transition";
+      } else {
+        quickPayAbaBtn.classList.add('hidden');
+        quickPayBtn.className = "col-span-2 py-3 bg-gradient-to-r from-emerald-600 to-green-700 hover:opacity-95 text-white font-black rounded-2xl text-xs shadow-md flex items-center justify-center gap-1.5 active:scale-95 transition";
+      }
+    }
 
   // 🚚 ករណីទី ៣៖ ម៉ូយបោះដុំ (Reseller) ឬកូនចៅមេ (Driver) -> ចាក់សោរតម្លៃបោះដុំ
   } else {
@@ -2079,12 +2089,11 @@ function openProductModal(id) {
     priceInp.className = "w-full text-center text-xl font-black bg-slate-100 py-2.5 rounded-xl border border-slate-300 text-slate-700 outline-none select-none pointer-events-none pr-8";
 
     if (costHint) costHint.innerText = "(តម្លៃដើម: " + Number(unitPrice).toLocaleString() + " " + (p.currency || 'KHR') + ")";
-    if (quickPayBtn) quickPayBtn.classList.add('hidden');
+    if (quickPayRow) quickPayRow.classList.add('hidden');
     if (khrQuickRow) khrQuickRow.classList.add('hidden');
     if (khrHintText) khrHintText.classList.add('hidden');
-    if (addToCartBtn) addToCartBtn.className = "col-span-2 py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-black rounded-2xl text-xs shadow-md flex items-center justify-center gap-1.5 active:scale-95 transition";
   }
-
+  if (addToCartBtn) addToCartBtn.className = "w-full py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-black rounded-2xl text-xs shadow-md flex items-center justify-center gap-1.5 active:scale-95 transition";
   document.getElementById('modalQtyInput').value = 1;
   updateModalSubtotal();
   document.getElementById('productSelectModal').classList.remove('hidden');
@@ -2224,7 +2233,10 @@ function confirmAddFreeToCart() {
   showToast("បានបញ្ចូល " + freeName + " x " + q + " (0 ៛) ក្នុងកន្ត្រក!", "success");
 }
 
-// ⚡ មុខងារទូទាត់រហ័ស (QUICK CHECKOUT) - កែសម្រួលរួចរាល់
+// ⚡ មុខងារទូទាត់រហ័ស (លុយសុទ្ធ & ABA KHQR)
+var pendingQuickAbaItem = null;
+var posKhqrCheckoutMode = 'VIEW';
+
 async function quickCheckoutSingleItem() {
   // 🛡️ ១. រារាំងអ្នកដឹកជញ្ជូនរោងចក្រ (Company Driver) ដាច់ខាត
   if (currentUser && currentUser.type === 'CompanyDriver') {
@@ -2301,6 +2313,7 @@ async function quickCheckoutSingleItem() {
   }];
 
   currentPosDiscount = { type: 'NONE', value: 0 };
+  if (typeof setPosPaymentMethod === 'function') setPosPaymentMethod('Cash', false);
   closeProductModal();
   renderCart();
 
@@ -2312,6 +2325,81 @@ async function quickCheckoutSingleItem() {
 
   await confirmSale();
 }
+
+// 📱 មុខងារទូទាត់រហ័សតាម ABA KHQR (លោត QR ឱ្យភ្ញៀវស្កេនភ្លាមៗ)
+async function quickCheckoutAbaItem() {
+  if (currentUser && currentUser.type === 'CompanyDriver') {
+    showToast("អ្នកដឹកជញ្ជូនរោងចក្រ គ្មានសិទ្ធិដក ឬលក់ទំនិញក្នុង POS ឡើយ!", "error");
+    return;
+  }
+  var canQuickPay = (currentUser && (currentUser.role === 'Admin' || currentUser.role === 'Seller' || currentUser.role === 'Cashier'));
+  if (!canQuickPay) {
+    showToast("អ្នកមិនមានសិទ្ធិប្រើប្រាស់មុខងារទូទាត់រហ័សនេះឡើយ!", "error");
+    return;
+  }
+
+  var custNameEl = document.getElementById('posCustSelect');
+  var custName = custNameEl ? custNameEl.value.trim() : '';
+  if (custName && custName !== 'Walk-in') {
+    showToast("ការស្កេន ABA រហ័សសម្រាប់តែភ្ញៀវទិញនៅកន្លែង (Walk-in) ប៉ុណ្ណោះ!", "error");
+    return;
+  }
+
+  if (!selectedModalProduct) return;
+  var q = parseInt(document.getElementById('modalQtyInput') ? document.getElementById('modalQtyInput').value : 1) || 1;
+  var pr = getModalParsedPrice();
+
+  if (isNaN(q) || q <= 0) {
+    showToast("សូមបញ្ចូលចំនួនឱ្យត្រឹមត្រូវ!", "error");
+    return;
+  }
+
+  if (selectedModalProduct.type === 'ទិញគេ') {
+    var curStock = parseFloat(selectedModalProduct.stock || 0);
+    if (q > curStock) {
+      showToast("មិនអាចទូទាត់បានទេ! សល់ត្រឹម " + curStock + " ក្នុងស្តុក!", "error");
+      return;
+    }
+  }
+
+  var curr = currentModalCurrency || "KHR";
+  var prKhr = pr;
+  var rateU = (typeof exchangeRateUSD !== 'undefined') ? exchangeRateUSD : 4100;
+  var rateT = (typeof exchangeRateTHB !== 'undefined') ? exchangeRateTHB : 115;
+
+  if (curr === 'USD') prKhr = Math.round(pr * rateU);
+  else if (curr === 'THB') prKhr = Math.round(pr * rateT);
+
+  var totalKhr = Math.round(q * prKhr);
+  if (totalKhr <= 0) {
+    showToast("ទឹកប្រាក់ 0 ៛ មិនអាចបង្កើត QR បានទេ!", "error");
+    return;
+  }
+
+  pendingQuickAbaItem = {
+    id: selectedModalProduct.id,
+    name: selectedModalProduct.name,
+    price: prKhr,
+    qty: q,
+    currency: "KHR"
+  };
+
+  closeProductModal();
+  activePosKhqrAmountKhr = totalKhr;
+  posKhqrCheckoutMode = 'QUICK_ABA';
+  switchPOSKhqrCurrency('KHR');
+
+  var btnConfirm = document.getElementById('btnPosKhqrConfirmSale');
+  if (btnConfirm) {
+    btnConfirm.disabled = false;
+    btnConfirm.innerHTML = '<i class="fas fa-circle-check"></i> ✅ ភ្ញៀវស្កេនរួច — កត់ត្រាលក់ (ABA)';
+    btnConfirm.classList.remove('hidden');
+  }
+
+  var qrModal = document.getElementById('posKhqrModal');
+  if (qrModal) qrModal.classList.remove('hidden');
+}
+
 function getCartCalculations() {
   var rawTotal = cart.reduce((sum, i) => sum + (i.qty * i.price), 0);
   var discountK = 0;
@@ -2404,7 +2492,7 @@ function setPOSQuickCash(amt) {
   calcPOSChange();
 }
 
-function setPosPaymentMethod(mode) {
+function setPosPaymentMethod(mode, shouldOpenQr) {
   currentPosPayMethod = mode;
   var btnCash = document.getElementById('btnPosPayCash'), btnAba = document.getElementById('btnPosPayAba');
   if (mode === 'Cash') {
@@ -2413,6 +2501,17 @@ function setPosPaymentMethod(mode) {
   } else {
     if (btnAba) btnAba.className = "py-2 rounded-lg text-xs font-bold bg-blue-700 text-white shadow";
     if (btnCash) btnCash.className = "py-2 rounded-lg text-xs font-bold bg-gray-100 text-gray-600 hover:bg-gray-200";
+    if (shouldOpenQr !== false) {
+      var calc = getCartCalculations();
+      if (calc.finalTotal > 0) {
+        var pkEl = document.getElementById('pK');
+        if (pkEl && (!pkEl.value || parseFloat(pkEl.value) <= 0)) {
+          pkEl.value = calc.finalTotal;
+          calcPOSChange();
+        }
+        openPOSKHQR();
+      }
+    }
   }
 }
 
@@ -2422,8 +2521,28 @@ var activePosKhqrCurr = 'KHR';
 function openPOSKHQR() {
   var calc = getCartCalculations();
   if (calc.finalTotal === 0) { showToast("សូមជ្រើសរើសទំនិញក្នុងកន្ត្រកជាមុនសិន!", "error"); return; }
+
+  var custNameEl = document.getElementById('posCustSelect');
+  var custName = custNameEl ? custNameEl.value.trim() : '';
+  var isWalkIn = (!custName || custName === 'Walk-in');
+  var canConfirm = isWalkIn && (currentUser && (currentUser.role === 'Admin' || currentUser.role === 'Seller' || currentUser.role === 'Cashier'));
+
+  pendingQuickAbaItem = null;
+  posKhqrCheckoutMode = canConfirm ? 'CART_ABA' : 'VIEW';
   activePosKhqrAmountKhr = Math.round(calc.finalTotal);
   switchPOSKhqrCurrency('KHR');
+
+  var btnConfirm = document.getElementById('btnPosKhqrConfirmSale');
+  if (btnConfirm) {
+    if (canConfirm) {
+      btnConfirm.disabled = false;
+      btnConfirm.innerHTML = '<i class="fas fa-circle-check"></i> ✅ ភ្ញៀវស្កេនរួច — កត់ត្រាលក់ (ABA)';
+      btnConfirm.classList.remove('hidden');
+    } else {
+      btnConfirm.classList.add('hidden');
+    }
+  }
+
   document.getElementById('posKhqrModal').classList.remove('hidden');
 }
 
@@ -2486,7 +2605,55 @@ function closePOSKHQR() {
     qrModal.classList.add('hidden'); 
     qrModal.style.zIndex = '';
   }
+  var btnConfirm = document.getElementById('btnPosKhqrConfirmSale');
+  if (btnConfirm) {
+    btnConfirm.classList.add('hidden');
+    btnConfirm.disabled = false;
+  }
+  pendingQuickAbaItem = null;
+  posKhqrCheckoutMode = 'VIEW';
 }
+
+async function confirmPosKhqrWalkinSale() {
+  if (isSubmittingSaleLock) return;
+
+  var mode = posKhqrCheckoutMode;
+  var quickItem = pendingQuickAbaItem;
+
+  if (mode === 'QUICK_ABA' && quickItem) {
+    cart = [quickItem];
+    currentPosDiscount = { type: 'NONE', value: 0 };
+    renderCart();
+  }
+
+  if (!cart || cart.length === 0) {
+    closePOSKHQR();
+    showToast("កន្ត្រកទទេ! សូមរើសទំនិញជាមុនសិន", "error");
+    return;
+  }
+
+  var btnConfirm = document.getElementById('btnPosKhqrConfirmSale');
+  if (btnConfirm) {
+    btnConfirm.disabled = true;
+    btnConfirm.innerHTML = '<i class="fas fa-spinner fa-spin"></i> កំពុងកត់ត្រា...';
+  }
+
+  if (typeof setPosPaymentMethod === 'function') {
+    setPosPaymentMethod('ABA', false);
+  } else {
+    currentPosPayMethod = 'ABA';
+  }
+
+  var calc = getCartCalculations();
+  if (document.getElementById('pK')) {
+    document.getElementById('pK').value = calc.finalTotal > 0 ? calc.finalTotal : "";
+  }
+  calcPOSChange();
+
+  closePOSKHQR();
+  await confirmSale();
+}
+
 // 💾 ៤. រក្សាទុកការលក់ (SUBMIT SALE & ADMIN PROXY WITHDRAWAL)
 var isSubmittingSaleLock = false;
 
@@ -2705,7 +2872,8 @@ if (isMonthlyCustomer) {
          "✍️ <b>អ្នកកត់ត្រា៖</b> <b>Admin (" + (currentUser.fullName || "Admin") + ")</b>\n") :
         ("👤 <b>អតិថិជន៖</b> " + custName + "\n"));
 
-      var statusText = (status === 'Paid') ? "✅ <b>បង់ប្រាក់រួច</b>" : "⚠️ <b>កត់ចូលបញ្ជីជំពាក់ (Unpaid)</b>";
+      var payLabelTg = (calc.finalTotal === 0) ? "🎁 ថែម Free" : ((currentPosPayMethod === 'ABA') ? "📱 ស្កេន ABA" : "💵 លុយសុទ្ធ");
+      var statusText = (status === 'Paid') ? ("✅ <b>បង់ប្រាក់រួច (" + payLabelTg + ")</b>") : "⚠️ <b>កត់ចូលបញ្ជីជំពាក់ (Unpaid)</b>";
       var timeKhNow = new Date().toLocaleString('km-KH', { timeZone: 'Asia/Phnom_Penh', dateStyle: 'short', timeStyle: 'short' });
 
       var tgMsg = tgHeader + "\n" +
@@ -2743,6 +2911,7 @@ if (isMonthlyCustomer) {
     if (document.getElementById('pK')) document.getElementById('pK').value = "";
     if (document.getElementById('posWalkinGuestName')) document.getElementById('posWalkinGuestName').value = "";
     calcPOSChange();
+    if (typeof setPosPaymentMethod === 'function') setPosPaymentMethod('Cash', false);
 
     var successMsg = isDriverWithdraw ? ("បានកត់ត្រាការដកទឹកចូលគណនីមេ [" + custName + "] ជោគជ័យ!") : 
                      (isMonthlyCustomer ? ("បានកត់ត្រាការដកទឹកចូលកុងត្រាម៉ូយប្រចាំខែ [" + custName + "] ជោគជ័យ!") :
