@@ -202,9 +202,9 @@
   </div>
 
   <!-- ៤. Modal រើសចំនួន & តម្លៃទំនិញចូលកន្ត្រក POS (គាំទ្រ ៣ រូបិយប័ណ្ណ & គិតលុយរហ័ស) -->
-  <div id="productSelectModal" class="fixed inset-0 z-[4000] flex items-center justify-center p-3 sm:p-4 hidden overflow-y-auto">
+  <div id="productSelectModal" class="fixed inset-0 z-[4000] flex items-center justify-center p-2.5 sm:p-4 hidden">
     <div class="fixed inset-0 bg-slate-950/65 backdrop-blur-xs" onclick="closeProductModal()"></div>
-    <div class="bg-white rounded-3xl shadow-2xl z-10 w-full max-w-sm overflow-hidden p-5 space-y-3 text-center relative border border-slate-100 animate-in zoom-in-95 duration-200 my-auto">
+    <div class="bg-white rounded-3xl shadow-2xl z-10 w-full max-w-sm max-h-[92dvh] overflow-y-auto p-4 sm:p-5 space-y-3 text-center relative border border-slate-100 animate-in zoom-in-95 duration-200">
       <button type="button" onclick="closeProductModal()" class="w-8 h-8 rounded-full bg-slate-100 text-slate-400 hover:text-slate-700 text-lg font-bold flex items-center justify-center absolute top-4 right-4">&times;</button>
       
       <div class="w-16 h-16 mx-auto flex items-center justify-center bg-slate-50 rounded-2xl p-1.5 border shadow-inner">
@@ -597,6 +597,279 @@
 
       window.addEventListener('DOMContentLoaded', syncPosModalScrollLock);
       syncPosModalScrollLock();
+    })();
+  </script>
+
+  <!-- 🔢 ក្តាចុចលេខសុទ្ធ KC (បង្ហាញតែពេលចុចប្រអប់លេខ — មិនប៉ះពាល់ប្រអប់អក្សរឡើយ) -->
+  <div id="kcNumKeypad" class="fixed bottom-0 left-0 right-0 z-[9600] hidden select-none px-1.5 pb-1.5 pointer-events-none">
+    <div class="max-w-md mx-auto bg-slate-900 text-white rounded-3xl shadow-2xl border-2 border-emerald-500/80 p-2.5 space-y-2 pointer-events-auto">
+      <div class="flex items-center justify-between px-2 py-1 bg-slate-800/90 rounded-2xl border border-slate-700 gap-2">
+        <span id="kcNumpadLabel" class="text-[11px] font-bold text-slate-300 truncate">🔢 បញ្ចូលលេខ</span>
+        <div class="flex items-center gap-2 shrink-0">
+          <span id="kcNumpadPreview" class="text-base font-black text-emerald-400 tracking-wide">0</span>
+          <button type="button" data-kc-key="CLOSE" class="w-7 h-7 rounded-full bg-red-600 hover:bg-red-700 text-white font-bold text-sm flex items-center justify-center">&times;</button>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-4 gap-1.5 text-lg font-black">
+        <button type="button" data-kc-key="7" class="h-11 sm:h-12 bg-slate-800 hover:bg-slate-700 active:bg-emerald-600 rounded-xl shadow-xs transition">7</button>
+        <button type="button" data-kc-key="8" class="h-11 sm:h-12 bg-slate-800 hover:bg-slate-700 active:bg-emerald-600 rounded-xl shadow-xs transition">8</button>
+        <button type="button" data-kc-key="9" class="h-11 sm:h-12 bg-slate-800 hover:bg-slate-700 active:bg-emerald-600 rounded-xl shadow-xs transition">9</button>
+        <button type="button" data-kc-key="BACK" class="h-11 sm:h-12 bg-amber-600 hover:bg-amber-700 active:scale-95 text-white rounded-xl shadow-xs text-base transition"><i class="fas fa-delete-left pointer-events-none"></i></button>
+
+        <button type="button" data-kc-key="4" class="h-11 sm:h-12 bg-slate-800 hover:bg-slate-700 active:bg-emerald-600 rounded-xl shadow-xs transition">4</button>
+        <button type="button" data-kc-key="5" class="h-11 sm:h-12 bg-slate-800 hover:bg-slate-700 active:bg-emerald-600 rounded-xl shadow-xs transition">5</button>
+        <button type="button" data-kc-key="6" class="h-11 sm:h-12 bg-slate-800 hover:bg-slate-700 active:bg-emerald-600 rounded-xl shadow-xs transition">6</button>
+        <button type="button" data-kc-key="CLEAR" class="h-11 sm:h-12 bg-rose-600 hover:bg-rose-700 active:scale-95 text-white rounded-xl shadow-xs text-sm font-black transition">C</button>
+
+        <button type="button" data-kc-key="1" class="h-11 sm:h-12 bg-slate-800 hover:bg-slate-700 active:bg-emerald-600 rounded-xl shadow-xs transition">1</button>
+        <button type="button" data-kc-key="2" class="h-11 sm:h-12 bg-slate-800 hover:bg-slate-700 active:bg-emerald-600 rounded-xl shadow-xs transition">2</button>
+        <button type="button" data-kc-key="3" class="h-11 sm:h-12 bg-slate-800 hover:bg-slate-700 active:bg-emerald-600 rounded-xl shadow-xs transition">3</button>
+        <button type="button" data-kc-key="." class="h-11 sm:h-12 bg-slate-700 hover:bg-slate-600 active:bg-emerald-600 rounded-xl shadow-xs transition">.</button>
+
+        <button type="button" data-kc-key="0" class="h-11 sm:h-12 bg-slate-800 hover:bg-slate-700 active:bg-emerald-600 rounded-xl shadow-xs transition">0</button>
+        <button type="button" data-kc-key="00" class="h-11 sm:h-12 bg-slate-800 hover:bg-slate-700 active:bg-emerald-600 rounded-xl shadow-xs text-base transition">00</button>
+        <button type="button" data-kc-key="DONE" class="col-span-2 h-11 sm:h-12 bg-gradient-to-r from-emerald-500 to-green-600 hover:opacity-95 active:scale-95 text-white rounded-xl shadow-md text-sm font-black flex items-center justify-center gap-1.5 transition">
+          <i class="fas fa-check pointer-events-none"></i> រួចរាល់
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function() {
+      var kpEl = document.getElementById('kcNumKeypad');
+      var kpLabelEl = document.getElementById('kcNumpadLabel');
+      var kpPrevEl = document.getElementById('kcNumpadPreview');
+      if (!kpEl) return;
+
+      var activeInp = null;
+      var numpadBuf = '';
+      var replaceOnFirst = false;
+      var adjustedOverlay = null;
+      var adjustedScrollBox = null;
+      var lastTouchKeyTs = 0;
+
+      function isKcNumericInput(el) {
+        if (!el || el.tagName !== 'INPUT') return false;
+        if (el.readOnly || el.disabled) return false;
+        if (el.id === 'modalPriceInput' || el.hasAttribute('data-kc-numpad')) return true;
+        var t = (el.getAttribute('type') || 'text').toLowerCase();
+        return t === 'number';
+      }
+
+      function tagNumericInputs(root) {
+        var scope = root || document;
+        if (!scope.querySelectorAll) return;
+        var list = scope.querySelectorAll('input[type="number"], #modalPriceInput, input[data-kc-numpad]');
+        for (var i = 0; i < list.length; i++) {
+          var inp = list[i];
+          if (!inp.readOnly && !inp.disabled) {
+            if (inp.getAttribute('inputmode') !== 'none') inp.setAttribute('inputmode', 'none');
+          } else if (inp.getAttribute('inputmode') === 'none') {
+            inp.removeAttribute('inputmode');
+          }
+        }
+      }
+
+      function restoreLayoutSpace() {
+        if (adjustedOverlay) {
+          adjustedOverlay.style.paddingBottom = '';
+          adjustedOverlay = null;
+        }
+        if (adjustedScrollBox) {
+          adjustedScrollBox.style.maxHeight = '';
+          adjustedScrollBox = null;
+        }
+        document.body.style.paddingBottom = '';
+      }
+
+      function applyLayoutSpace(inp) {
+        restoreLayoutSpace();
+        var kpH = kpEl.offsetHeight || 265;
+        var overlay = inp ? inp.closest('.fixed.inset-0') : null;
+        if (overlay) {
+          adjustedOverlay = overlay;
+          overlay.style.paddingBottom = (kpH + 8) + 'px';
+          var scrollBox = inp.closest('.overflow-y-auto');
+          if (scrollBox && scrollBox !== overlay) {
+            adjustedScrollBox = scrollBox;
+            scrollBox.style.maxHeight = 'calc(100dvh - ' + (kpH + 22) + 'px)';
+          }
+        } else {
+          document.body.style.paddingBottom = (kpH + 16) + 'px';
+        }
+      }
+
+      function getFieldTitle(inp) {
+        if (!inp) return '🔢 បញ្ចូលលេខ';
+        if (inp.id === 'modalPriceInput') return '💵 តម្លៃលក់';
+        if (inp.id === 'modalQtyInput') return '📦 ចំនួនទំនិញ';
+        if (inp.id === 'pK') return '💰 ប្រាក់រៀលទទួល (៛)';
+        if (inp.id === 'posDiscountVal') return '🏷️ បញ្ចុះតម្លៃ';
+        var wrap = inp.parentElement ? inp.parentElement.parentElement : null;
+        var lbl = wrap ? wrap.querySelector('label') : null;
+        if (lbl && lbl.innerText) return '🔢 ' + lbl.innerText.trim();
+        return '🔢 បញ្ចូលលេខ';
+      }
+
+      function updatePreviewUI() {
+        if (kpPrevEl) kpPrevEl.innerText = numpadBuf !== '' ? numpadBuf : '0';
+      }
+
+      function writeBufferToInput(valStr) {
+        if (!activeInp) return;
+        numpadBuf = valStr;
+        updatePreviewUI();
+        var isNumType = (activeInp.getAttribute('type') || '').toLowerCase() === 'number';
+        if (isNumType && valStr.slice(-1) === '.') {
+          activeInp.value = valStr.slice(0, -1);
+        } else {
+          activeInp.value = valStr;
+        }
+        activeInp.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+
+      function openKcNumKeypad(inp) {
+        if (!isKcNumericInput(inp)) return;
+        inp.setAttribute('inputmode', 'none');
+        activeInp = inp;
+        numpadBuf = String(inp.value || '').trim();
+        replaceOnFirst = (numpadBuf !== '');
+
+        if (kpLabelEl) kpLabelEl.innerText = getFieldTitle(inp);
+        updatePreviewUI();
+
+        kpEl.classList.remove('hidden');
+        applyLayoutSpace(inp);
+
+        setTimeout(function() {
+          if (activeInp && activeInp.scrollIntoView) {
+            try { activeInp.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch(e) {}
+          }
+        }, 60);
+      }
+
+      function closeKcNumKeypad(shouldBlur) {
+        var prevInp = activeInp;
+        activeInp = null;
+        numpadBuf = '';
+        replaceOnFirst = false;
+        kpEl.classList.add('hidden');
+        restoreLayoutSpace();
+        if (shouldBlur && prevInp) {
+          try {
+            prevInp.dispatchEvent(new Event('change', { bubbles: true }));
+            prevInp.blur();
+          } catch(e) {}
+        }
+      }
+
+      function handleKeyPress(key) {
+        if (key === 'DONE' || key === 'CLOSE') {
+          closeKcNumKeypad(true);
+          return;
+        }
+        if (!activeInp) {
+          closeKcNumKeypad(false);
+          return;
+        }
+        if (key === 'CLEAR') {
+          replaceOnFirst = false;
+          writeBufferToInput('');
+          return;
+        }
+        if (key === 'BACK') {
+          replaceOnFirst = false;
+          writeBufferToInput(numpadBuf.slice(0, -1));
+          return;
+        }
+        if (key === '.') {
+          if (replaceOnFirst) {
+            replaceOnFirst = false;
+            writeBufferToInput('0.');
+            return;
+          }
+          if (numpadBuf.indexOf('.') !== -1) return;
+          writeBufferToInput((numpadBuf === '' ? '0' : numpadBuf) + '.');
+          return;
+        }
+        if (replaceOnFirst) {
+          replaceOnFirst = false;
+          if (key === '00') {
+            writeBufferToInput('0');
+            return;
+          }
+          writeBufferToInput(key);
+          return;
+        }
+        if ((numpadBuf === '' || numpadBuf === '0') && (key === '0' || key === '00')) {
+          writeBufferToInput('0');
+          return;
+        }
+        if (numpadBuf === '0' && key !== '.') {
+          writeBufferToInput(key);
+          return;
+        }
+        writeBufferToInput(numpadBuf + key);
+      }
+
+      kpEl.addEventListener('touchstart', function(e) {
+        var btn = e.target.closest('[data-kc-key]');
+        if (!btn) return;
+        e.preventDefault();
+        lastTouchKeyTs = Date.now();
+        handleKeyPress(btn.getAttribute('data-kc-key'));
+      }, { passive: false });
+
+      kpEl.addEventListener('mousedown', function(e) {
+        if (e.target.closest('[data-kc-key]')) e.preventDefault();
+      });
+
+      kpEl.addEventListener('click', function(e) {
+        var btn = e.target.closest('[data-kc-key]');
+        if (!btn) return;
+        if (Date.now() - lastTouchKeyTs < 350) return;
+        handleKeyPress(btn.getAttribute('data-kc-key'));
+      });
+
+      document.addEventListener('touchstart', function(e) {
+        var t = e.target;
+        if (isKcNumericInput(t)) t.setAttribute('inputmode', 'none');
+      }, { passive: true, capture: true });
+
+      document.addEventListener('click', function(e) {
+        var t = e.target;
+        if (t && t.closest && t.closest('#kcNumKeypad')) return;
+        if (isKcNumericInput(t)) {
+          openKcNumKeypad(t);
+          return;
+        }
+        if (activeInp) {
+          closeKcNumKeypad(true);
+        }
+      });
+
+      document.addEventListener('focusin', function(e) {
+        var t = e.target;
+        if (t && t.closest && t.closest('#kcNumKeypad')) return;
+        if (!isKcNumericInput(t) && activeInp) {
+          closeKcNumKeypad(false);
+        }
+      });
+
+      if (window.MutationObserver) {
+        var kpObs = new MutationObserver(function() {
+          tagNumericInputs(document);
+          if (activeInp && (!activeInp.isConnected || activeInp.closest('.hidden'))) {
+            closeKcNumKeypad(false);
+          }
+        });
+        kpObs.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'readonly'] });
+      }
+
+      window.addEventListener('DOMContentLoaded', function() { tagNumericInputs(document); });
+      tagNumericInputs(document);
     })();
   </script>
 </body>
