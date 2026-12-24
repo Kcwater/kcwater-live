@@ -600,36 +600,47 @@
     })();
   </script>
 
-  <!-- 🔢 ក្តាចុចលេខសុទ្ធ KC (បង្ហាញតែពេលចុចប្រអប់លេខ — មិនប៉ះពាល់ប្រអប់អក្សរឡើយ) -->
-  <div id="kcNumKeypad" class="fixed bottom-0 left-0 right-0 z-[9600] hidden select-none px-1.5 pb-1.5 pointer-events-none">
-    <div class="max-w-md mx-auto bg-slate-900 text-white rounded-3xl shadow-2xl border-2 border-emerald-500/80 p-2.5 space-y-2 pointer-events-auto">
-      <div class="flex items-center justify-between px-2 py-1 bg-slate-800/90 rounded-2xl border border-slate-700 gap-2">
-        <span id="kcNumpadLabel" class="text-[11px] font-bold text-slate-300 truncate">🔢 បញ្ចូលលេខ</span>
+  <!-- 🔢 ក្តាចុចលេខសុទ្ធ KC (ឆ្លាតវៃ + ធំតូចតាម Tablet/ទូរស័ព្ទ + ចងចាំលេខប្រើញឹកញាប់) -->
+  <style>
+    .kc-no-scrollbar::-webkit-scrollbar { display: none; }
+    .kc-no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    @media (max-height: 520px) {
+      #kcNumKeypad .kc-np-btn { height: 2.2rem !important; font-size: 0.95rem !important; }
+      #kcNumKeypad .kc-np-card { padding: 0.4rem !important; gap: 0.3rem !important; }
+    }
+  </style>
+  <div id="kcNumKeypad" class="fixed bottom-0 left-0 right-0 z-[9600] hidden select-none px-1.5 sm:px-3 pb-1.5 sm:pb-2.5 pointer-events-none">
+    <div class="kc-np-card max-w-md md:max-w-xl mx-auto bg-slate-900 text-white rounded-3xl shadow-2xl border-2 border-emerald-500/80 p-2.5 md:p-3.5 space-y-2 pointer-events-auto">
+      <div class="flex items-center justify-between px-2.5 py-1 md:py-1.5 bg-slate-800/90 rounded-2xl border border-slate-700 gap-2">
+        <span id="kcNumpadLabel" class="text-[11px] md:text-xs font-bold text-slate-300 truncate">🔢 បញ្ចូលលេខ</span>
         <div class="flex items-center gap-2 shrink-0">
-          <span id="kcNumpadPreview" class="text-base font-black text-emerald-400 tracking-wide">0</span>
-          <button type="button" data-kc-key="CLOSE" class="w-7 h-7 rounded-full bg-red-600 hover:bg-red-700 text-white font-bold text-sm flex items-center justify-center">&times;</button>
+          <span id="kcNumpadPreview" class="text-base md:text-xl font-black text-emerald-400 tracking-wide">0</span>
+          <button type="button" data-kc-key="CLOSE" class="w-7 h-7 md:w-8 md:h-8 rounded-full bg-red-600 hover:bg-red-700 text-white font-bold text-sm flex items-center justify-center">&times;</button>
         </div>
       </div>
 
-      <div class="grid grid-cols-4 gap-1.5 text-lg font-black">
-        <button type="button" data-kc-key="7" class="h-11 sm:h-12 bg-slate-800 hover:bg-slate-700 active:bg-emerald-600 rounded-xl shadow-xs transition">7</button>
-        <button type="button" data-kc-key="8" class="h-11 sm:h-12 bg-slate-800 hover:bg-slate-700 active:bg-emerald-600 rounded-xl shadow-xs transition">8</button>
-        <button type="button" data-kc-key="9" class="h-11 sm:h-12 bg-slate-800 hover:bg-slate-700 active:bg-emerald-600 rounded-xl shadow-xs transition">9</button>
-        <button type="button" data-kc-key="BACK" class="h-11 sm:h-12 bg-amber-600 hover:bg-amber-700 active:scale-95 text-white rounded-xl shadow-xs text-base transition"><i class="fas fa-delete-left pointer-events-none"></i></button>
+      <!-- 🧠 ជួរណែនាំលេខចងចាំឆ្លាត (Smart Suggestions) -->
+      <div id="kcNumpadSuggestRow" class="kc-no-scrollbar flex items-center gap-1.5 overflow-x-auto py-0.5 min-h-[30px] md:min-h-[34px]"></div>
 
-        <button type="button" data-kc-key="4" class="h-11 sm:h-12 bg-slate-800 hover:bg-slate-700 active:bg-emerald-600 rounded-xl shadow-xs transition">4</button>
-        <button type="button" data-kc-key="5" class="h-11 sm:h-12 bg-slate-800 hover:bg-slate-700 active:bg-emerald-600 rounded-xl shadow-xs transition">5</button>
-        <button type="button" data-kc-key="6" class="h-11 sm:h-12 bg-slate-800 hover:bg-slate-700 active:bg-emerald-600 rounded-xl shadow-xs transition">6</button>
-        <button type="button" data-kc-key="CLEAR" class="h-11 sm:h-12 bg-rose-600 hover:bg-rose-700 active:scale-95 text-white rounded-xl shadow-xs text-sm font-black transition">C</button>
+      <div class="grid grid-cols-4 gap-1.5 md:gap-2 text-lg md:text-xl font-black">
+        <button type="button" data-kc-key="7" class="kc-np-btn h-11 sm:h-12 md:h-14 bg-slate-800 hover:bg-slate-700 active:bg-emerald-600 rounded-xl shadow-xs transition">7</button>
+        <button type="button" data-kc-key="8" class="kc-np-btn h-11 sm:h-12 md:h-14 bg-slate-800 hover:bg-slate-700 active:bg-emerald-600 rounded-xl shadow-xs transition">8</button>
+        <button type="button" data-kc-key="9" class="kc-np-btn h-11 sm:h-12 md:h-14 bg-slate-800 hover:bg-slate-700 active:bg-emerald-600 rounded-xl shadow-xs transition">9</button>
+        <button type="button" data-kc-key="BACK" class="kc-np-btn h-11 sm:h-12 md:h-14 bg-amber-600 hover:bg-amber-700 active:scale-95 text-white rounded-xl shadow-xs text-base md:text-lg transition"><i class="fas fa-delete-left pointer-events-none"></i></button>
 
-        <button type="button" data-kc-key="1" class="h-11 sm:h-12 bg-slate-800 hover:bg-slate-700 active:bg-emerald-600 rounded-xl shadow-xs transition">1</button>
-        <button type="button" data-kc-key="2" class="h-11 sm:h-12 bg-slate-800 hover:bg-slate-700 active:bg-emerald-600 rounded-xl shadow-xs transition">2</button>
-        <button type="button" data-kc-key="3" class="h-11 sm:h-12 bg-slate-800 hover:bg-slate-700 active:bg-emerald-600 rounded-xl shadow-xs transition">3</button>
-        <button type="button" data-kc-key="." class="h-11 sm:h-12 bg-slate-700 hover:bg-slate-600 active:bg-emerald-600 rounded-xl shadow-xs transition">.</button>
+        <button type="button" data-kc-key="4" class="kc-np-btn h-11 sm:h-12 md:h-14 bg-slate-800 hover:bg-slate-700 active:bg-emerald-600 rounded-xl shadow-xs transition">4</button>
+        <button type="button" data-kc-key="5" class="kc-np-btn h-11 sm:h-12 md:h-14 bg-slate-800 hover:bg-slate-700 active:bg-emerald-600 rounded-xl shadow-xs transition">5</button>
+        <button type="button" data-kc-key="6" class="kc-np-btn h-11 sm:h-12 md:h-14 bg-slate-800 hover:bg-slate-700 active:bg-emerald-600 rounded-xl shadow-xs transition">6</button>
+        <button type="button" data-kc-key="CLEAR" class="kc-np-btn h-11 sm:h-12 md:h-14 bg-rose-600 hover:bg-rose-700 active:scale-95 text-white rounded-xl shadow-xs text-sm md:text-base font-black transition">C</button>
 
-        <button type="button" data-kc-key="0" class="h-11 sm:h-12 bg-slate-800 hover:bg-slate-700 active:bg-emerald-600 rounded-xl shadow-xs transition">0</button>
-        <button type="button" data-kc-key="00" class="h-11 sm:h-12 bg-slate-800 hover:bg-slate-700 active:bg-emerald-600 rounded-xl shadow-xs text-base transition">00</button>
-        <button type="button" data-kc-key="DONE" class="col-span-2 h-11 sm:h-12 bg-gradient-to-r from-emerald-500 to-green-600 hover:opacity-95 active:scale-95 text-white rounded-xl shadow-md text-sm font-black flex items-center justify-center gap-1.5 transition">
+        <button type="button" data-kc-key="1" class="kc-np-btn h-11 sm:h-12 md:h-14 bg-slate-800 hover:bg-slate-700 active:bg-emerald-600 rounded-xl shadow-xs transition">1</button>
+        <button type="button" data-kc-key="2" class="kc-np-btn h-11 sm:h-12 md:h-14 bg-slate-800 hover:bg-slate-700 active:bg-emerald-600 rounded-xl shadow-xs transition">2</button>
+        <button type="button" data-kc-key="3" class="kc-np-btn h-11 sm:h-12 md:h-14 bg-slate-800 hover:bg-slate-700 active:bg-emerald-600 rounded-xl shadow-xs transition">3</button>
+        <button type="button" data-kc-key="." class="kc-np-btn h-11 sm:h-12 md:h-14 bg-slate-700 hover:bg-slate-600 active:bg-emerald-600 rounded-xl shadow-xs transition">.</button>
+
+        <button type="button" data-kc-key="0" class="kc-np-btn h-11 sm:h-12 md:h-14 bg-slate-800 hover:bg-slate-700 active:bg-emerald-600 rounded-xl shadow-xs transition">0</button>
+        <button type="button" data-kc-key="00" class="kc-np-btn h-11 sm:h-12 md:h-14 bg-slate-800 hover:bg-slate-700 active:bg-emerald-600 rounded-xl shadow-xs text-base md:text-lg transition">00</button>
+        <button type="button" data-kc-key="DONE" class="kc-np-btn col-span-2 h-11 sm:h-12 md:h-14 bg-gradient-to-r from-emerald-500 to-green-600 hover:opacity-95 active:scale-95 text-white rounded-xl shadow-md text-sm md:text-base font-black flex items-center justify-center gap-1.5 transition">
           <i class="fas fa-check pointer-events-none"></i> រួចរាល់
         </button>
       </div>
@@ -641,14 +652,148 @@
       var kpEl = document.getElementById('kcNumKeypad');
       var kpLabelEl = document.getElementById('kcNumpadLabel');
       var kpPrevEl = document.getElementById('kcNumpadPreview');
+      var kpSuggestEl = document.getElementById('kcNumpadSuggestRow');
       if (!kpEl) return;
 
+      var MEM_KEY = 'kc_numpad_smart_mem_v1';
       var activeInp = null;
       var numpadBuf = '';
       var replaceOnFirst = false;
       var adjustedOverlay = null;
       var adjustedScrollBox = null;
       var lastTouchKeyTs = 0;
+
+      function getDefaultMemory() {
+        return {
+          PRICE: [
+            { val: '600', count: 10, ts: 1 },
+            { val: '1000', count: 9, ts: 1 },
+            { val: '1100', count: 8, ts: 1 },
+            { val: '1500', count: 7, ts: 1 },
+            { val: '2000', count: 6, ts: 1 },
+            { val: '2500', count: 5, ts: 1 },
+            { val: '3000', count: 4, ts: 1 },
+            { val: '5000', count: 3, ts: 1 }
+          ],
+          QTY: [
+            { val: '1', count: 10, ts: 1 },
+            { val: '2', count: 8, ts: 1 },
+            { val: '5', count: 7, ts: 1 },
+            { val: '10', count: 6, ts: 1 },
+            { val: '20', count: 5, ts: 1 },
+            { val: '50', count: 4, ts: 1 }
+          ],
+          CASH: [
+            { val: '1000', count: 8, ts: 1 },
+            { val: '2000', count: 7, ts: 1 },
+            { val: '5000', count: 6, ts: 1 },
+            { val: '10000', count: 9, ts: 1 },
+            { val: '20000', count: 8, ts: 1 },
+            { val: '50000', count: 7, ts: 1 },
+            { val: '100000', count: 5, ts: 1 }
+          ]
+        };
+      }
+
+      function loadSmartMemory() {
+        try {
+          var raw = localStorage.getItem(MEM_KEY);
+          if (raw) {
+            var parsed = JSON.parse(raw);
+            if (parsed && parsed.PRICE && parsed.QTY && parsed.CASH) return parsed;
+          }
+        } catch(e) {}
+        return getDefaultMemory();
+      }
+
+      function saveSmartMemory(mem) {
+        try { localStorage.setItem(MEM_KEY, JSON.stringify(mem)); } catch(e) {}
+      }
+
+      function getMemoryCategory(inp) {
+        if (!inp) return 'CASH';
+        var id = (inp.id || '').toLowerCase();
+        if (id.indexOf('qty') !== -1) return 'QTY';
+        if (id === 'modalpriceinput' || id.indexOf('price') !== -1 || id.indexOf('cost') !== -1) return 'PRICE';
+        return 'CASH';
+      }
+
+      function recordSmartMemory(cat, rawVal) {
+        var clean = String(rawVal || '').trim();
+        var num = parseFloat(clean);
+        if (isNaN(num) || num <= 0) return;
+        var norm = (clean.indexOf('.') !== -1) ? String(num) : String(Math.round(num));
+        if (cat === 'PRICE' && norm.length <= 2) return;
+
+        var mem = loadSmartMemory();
+        var list = mem[cat] || [];
+        var found = null;
+        for (var i = 0; i < list.length; i++) {
+          if (list[i].val === norm) { found = list[i]; break; }
+        }
+        if (found) {
+          found.count = (found.count || 1) + 1;
+          found.ts = Date.now();
+        } else {
+          list.push({ val: norm, count: 2, ts: Date.now() });
+        }
+        list.sort(function(a, b) {
+          if ((b.count || 0) !== (a.count || 0)) return (b.count || 0) - (a.count || 0);
+          return (b.ts || 0) - (a.ts || 0);
+        });
+        mem[cat] = list.slice(0, 30);
+        saveSmartMemory(mem);
+      }
+
+      function formatSuggestLabel(valStr) {
+        var parts = String(valStr).split('.');
+        var intFormatted = Number(parts[0] || 0).toLocaleString();
+        return parts.length > 1 ? (intFormatted + '.' + parts[1]) : intFormatted;
+      }
+
+      function renderSmartSuggestions() {
+        if (!kpSuggestEl) return;
+        var cat = getMemoryCategory(activeInp);
+        var mem = loadSmartMemory();
+        var list = (mem[cat] || []).slice();
+        list.sort(function(a, b) {
+          if ((b.count || 0) !== (a.count || 0)) return (b.count || 0) - (a.count || 0);
+          return (b.ts || 0) - (a.ts || 0);
+        });
+
+        var prefix = replaceOnFirst ? '' : String(numpadBuf || '').trim();
+        var matches = [];
+        for (var i = 0; i < list.length; i++) {
+          var v = list[i].val;
+          if (!prefix) {
+            matches.push(v);
+          } else if (v.indexOf(prefix) === 0 && v !== prefix) {
+            matches.push(v);
+          }
+          if (matches.length >= 6) break;
+        }
+
+        if (matches.length === 0 && prefix && prefix.indexOf('.') === -1 && prefix.length <= 3) {
+          if (cat !== 'QTY') {
+            matches.push(prefix + '00');
+            if (prefix.length <= 2) matches.push(prefix + '000');
+          }
+        }
+
+        if (matches.length === 0) {
+          kpSuggestEl.innerHTML = '<span class="text-[10.5px] text-slate-400 font-bold px-2">💡 វាយលេខ វានឹងចងចាំដោយស្វ័យប្រវត្តិ</span>';
+          return;
+        }
+
+        var html = '<span class="text-[10px] text-amber-300 font-black shrink-0 pl-1">⚡ ណែនាំ៖</span>';
+        for (var j = 0; j < matches.length; j++) {
+          var mv = matches[j];
+          html += '<button type="button" data-kc-suggest="' + mv + '" class="px-2.5 py-1 md:px-3 md:py-1.5 bg-emerald-950/90 hover:bg-emerald-700 active:scale-95 text-emerald-300 hover:text-white border border-emerald-500/60 rounded-xl text-xs md:text-sm font-black shrink-0 transition">' +
+            formatSuggestLabel(mv) +
+          '</button>';
+        }
+        kpSuggestEl.innerHTML = html;
+      }
 
       function isKcNumericInput(el) {
         if (!el || el.tagName !== 'INPUT') return false;
@@ -665,9 +810,14 @@
         for (var i = 0; i < list.length; i++) {
           var inp = list[i];
           if (!inp.readOnly && !inp.disabled) {
+            if ((inp.getAttribute('type') || '').toLowerCase() === 'number') {
+              inp.setAttribute('data-kc-numpad', '1');
+              inp.setAttribute('type', 'text');
+            }
             if (inp.getAttribute('inputmode') !== 'none') inp.setAttribute('inputmode', 'none');
-          } else if (inp.getAttribute('inputmode') === 'none') {
-            inp.removeAttribute('inputmode');
+            if (inp.getAttribute('virtualkeyboardpolicy') !== 'manual') inp.setAttribute('virtualkeyboardpolicy', 'manual');
+          } else {
+            if (inp.getAttribute('inputmode') === 'none') inp.removeAttribute('inputmode');
           }
         }
       }
@@ -686,7 +836,7 @@
 
       function applyLayoutSpace(inp) {
         restoreLayoutSpace();
-        var kpH = kpEl.offsetHeight || 265;
+        var kpH = kpEl.offsetHeight || 295;
         var overlay = inp ? inp.closest('.fixed.inset-0') : null;
         if (overlay) {
           adjustedOverlay = overlay;
@@ -715,33 +865,43 @@
 
       function updatePreviewUI() {
         if (kpPrevEl) kpPrevEl.innerText = numpadBuf !== '' ? numpadBuf : '0';
+        renderSmartSuggestions();
       }
 
       function writeBufferToInput(valStr) {
         if (!activeInp) return;
         numpadBuf = valStr;
+        activeInp.value = valStr;
         updatePreviewUI();
-        var isNumType = (activeInp.getAttribute('type') || '').toLowerCase() === 'number';
-        if (isNumType && valStr.slice(-1) === '.') {
-          activeInp.value = valStr.slice(0, -1);
-        } else {
-          activeInp.value = valStr;
-        }
         activeInp.dispatchEvent(new Event('input', { bubbles: true }));
       }
 
       function openKcNumKeypad(inp) {
         if (!isKcNumericInput(inp)) return;
-        inp.setAttribute('inputmode', 'none');
+        tagNumericInputs(inp.parentElement || document);
+
+        if (activeInp && activeInp !== inp) {
+          var prevEl = activeInp;
+          var prevCat = getMemoryCategory(prevEl);
+          try {
+            prevEl.dispatchEvent(new Event('change', { bubbles: true }));
+            prevEl.blur();
+          } catch(e) {}
+          recordSmartMemory(prevCat, prevEl.value);
+        }
+
         activeInp = inp;
         numpadBuf = String(inp.value || '').trim();
         replaceOnFirst = (numpadBuf !== '');
 
         if (kpLabelEl) kpLabelEl.innerText = getFieldTitle(inp);
-        updatePreviewUI();
-
         kpEl.classList.remove('hidden');
+        updatePreviewUI();
         applyLayoutSpace(inp);
+
+        if (navigator.virtualKeyboard && navigator.virtualKeyboard.hide) {
+          try { navigator.virtualKeyboard.hide(); } catch(e) {}
+        }
 
         setTimeout(function() {
           if (activeInp && activeInp.scrollIntoView) {
@@ -752,6 +912,7 @@
 
       function closeKcNumKeypad(shouldBlur) {
         var prevInp = activeInp;
+        var prevCat = getMemoryCategory(prevInp);
         activeInp = null;
         numpadBuf = '';
         replaceOnFirst = false;
@@ -762,6 +923,7 @@
             prevInp.dispatchEvent(new Event('change', { bubbles: true }));
             prevInp.blur();
           } catch(e) {}
+          recordSmartMemory(prevCat, prevInp.value);
         }
       }
 
@@ -815,6 +977,14 @@
       }
 
       kpEl.addEventListener('touchstart', function(e) {
+        var sBtn = e.target.closest('[data-kc-suggest]');
+        if (sBtn) {
+          e.preventDefault();
+          lastTouchKeyTs = Date.now();
+          replaceOnFirst = false;
+          writeBufferToInput(sBtn.getAttribute('data-kc-suggest'));
+          return;
+        }
         var btn = e.target.closest('[data-kc-key]');
         if (!btn) return;
         e.preventDefault();
@@ -823,19 +993,45 @@
       }, { passive: false });
 
       kpEl.addEventListener('mousedown', function(e) {
-        if (e.target.closest('[data-kc-key]')) e.preventDefault();
+        if (e.target.closest('[data-kc-key]') || e.target.closest('[data-kc-suggest]')) e.preventDefault();
       });
 
       kpEl.addEventListener('click', function(e) {
+        if (Date.now() - lastTouchKeyTs < 350) return;
+        var sBtn = e.target.closest('[data-kc-suggest]');
+        if (sBtn) {
+          replaceOnFirst = false;
+          writeBufferToInput(sBtn.getAttribute('data-kc-suggest'));
+          return;
+        }
         var btn = e.target.closest('[data-kc-key]');
         if (!btn) return;
-        if (Date.now() - lastTouchKeyTs < 350) return;
         handleKeyPress(btn.getAttribute('data-kc-key'));
+      });
+
+      document.addEventListener('keydown', function(e) {
+        var t = e.target;
+        if (!isKcNumericInput(t)) return;
+        if (e.ctrlKey || e.metaKey || e.altKey) return;
+        var allowed = ['Backspace', 'Delete', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Tab', 'Enter', 'Home', 'End', '.', ',', '-'];
+        if ((e.key >= '0' && e.key <= '9') || allowed.indexOf(e.key) !== -1) {
+          if (activeInp === t) {
+            setTimeout(function() {
+              if (activeInp === t) {
+                numpadBuf = String(t.value || '');
+                replaceOnFirst = false;
+                updatePreviewUI();
+              }
+            }, 0);
+          }
+          return;
+        }
+        e.preventDefault();
       });
 
       document.addEventListener('touchstart', function(e) {
         var t = e.target;
-        if (isKcNumericInput(t)) t.setAttribute('inputmode', 'none');
+        if (isKcNumericInput(t)) tagNumericInputs(t.parentElement || document);
       }, { passive: true, capture: true });
 
       document.addEventListener('click', function(e) {
