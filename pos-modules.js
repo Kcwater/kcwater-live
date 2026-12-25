@@ -1580,8 +1580,18 @@ function renderExpensesModule() {
         '</h2>' +
         '<div class="space-y-2.5">' +
           '<div>' +
-            '<label class="text-[9.5px] font-bold text-gray-500 uppercase block mb-0.5">ប្រភេទការចំណាយ (*)</label>' +
-            '<select id="exp_cat" class="font-bold border p-2 rounded-xl w-full text-xs sm:text-sm bg-white outline-none focus:border-red-500">' +
+            '<div class="flex justify-between items-center mb-0.5">' +
+              '<label class="text-[9.5px] font-bold text-gray-500 uppercase">ប្រភេទការចំណាយ (*)</label>' +
+              '<div class="flex items-center gap-1">' +
+                '<button type="button" onclick="promptAddExpenseCategory()" class="px-2 py-0.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 rounded-lg text-[10px] font-black active:scale-95 transition flex items-center gap-1">' +
+                  '<i class="fas fa-plus"></i> បន្ថែមឈ្មោះថ្មី' +
+                '</button>' +
+                '<button type="button" id="btnDelCustomExpCat" onclick="deleteSelectedCustomExpenseCategory()" class="hidden px-2 py-0.5 bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 rounded-lg text-[10px] font-black active:scale-95 transition" title="លុបឈ្មោះចំណាយនេះ">' +
+                  '<i class="fas fa-trash-can"></i>' +
+                '</button>' +
+              '</div>' +
+            '</div>' +
+            '<select id="exp_cat" onchange="onExpenseCategoryChange()" class="font-bold border p-2 rounded-xl w-full text-xs sm:text-sm bg-white outline-none focus:border-red-500">' +
               '<option value="ថ្លៃប្រេងសាំង (ឡាន/ម៉ូតូ)">⛽ ថ្លៃប្រេងសាំង (ឡាន/ម៉ូតូដឹកទឹក)</option>' +
               '<option value="ថ្លៃអគ្គិសនី & ទឹក">⚡ ថ្លៃអគ្គិសនី & ទឹក</option>' +
               '<option value="ថ្លៃជួសជុលម៉ាស៊ីន">🔧 ថ្លៃជួសជុលម៉ាស៊ីនចម្រោះ / បរិក្ខារ</option>' +
@@ -1638,7 +1648,148 @@ function renderExpensesModule() {
     '</div>' +
   '</div>';
 
+  initExpenseCategoriesDropdown();
   fetchExpensesHistory();
+}
+
+var CORE_EXPENSE_CATEGORIES = [
+  { value: 'ថ្លៃប្រេងសាំង (ឡាន/ម៉ូតូ)', label: '⛽ ថ្លៃប្រេងសាំង (ឡាន/ម៉ូតូដឹកទឹក)' },
+  { value: 'ថ្លៃអគ្គិសនី & ទឹក', label: '⚡ ថ្លៃអគ្គិសនី & ទឹក' },
+  { value: 'ថ្លៃជួសជុលម៉ាស៊ីន', label: '🔧 ថ្លៃជួសជុលម៉ាស៊ីនចម្រោះ / បរិក្ខារ' },
+  { value: 'ថ្លៃគម្របធុង & ផ្លាកសញ្ញា', label: '🏷️ ថ្លៃគម្របធុង, ផ្លាកសញ្ញា, ថង់' },
+  { value: 'ថ្លៃបាយទឹកបុគ្គលិក', label: '🍚 ថ្លៃម្ហូបអាហារ / បាយទឹកបុគ្គលិក' },
+  { value: 'ទូទាត់ថ្លៃដើមដេប៉ូដៃគូ', label: '🏬 ទូទាត់ថ្លៃដើមដេប៉ូដៃគូ' },
+  { value: 'ចំណាយផ្សេងៗ', label: '📦 ចំណាយផ្សេងៗ...' }
+];
+var customExpenseCategories = [];
+
+async function loadExpenseCategoriesFromSupabase() {
+  try {
+    const { data, error } = await supabaseClient
+      .from('settings')
+      .select('value')
+      .eq('key', 'Store_Expense_Categories')
+      .maybeSingle();
+    if (error) throw error;
+    if (data && data.value) {
+      var parsed = JSON.parse(data.value);
+      if (Array.isArray(parsed)) {
+        customExpenseCategories = parsed.filter(function(item) { return typeof item === 'string' && item.trim() !== ''; });
+      }
+    }
+  } catch(e) {
+    console.warn("Expense categories load warning:", e);
+  }
+}
+
+function populateExpenseCategoryDropdown(selectedVal) {
+  var sel = document.getElementById('exp_cat');
+  if (!sel) return;
+  var curVal = selectedVal || sel.value || CORE_EXPENSE_CATEGORIES[0].value;
+  var esc = function(s) {
+    return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  };
+
+  var html = '';
+  CORE_EXPENSE_CATEGORIES.forEach(function(c) {
+    html += '<option value="' + esc(c.value) + '">' + esc(c.label) + '</option>';
+  });
+  customExpenseCategories.forEach(function(name) {
+    html += '<option value="' + esc(name) + '">📌 ' + esc(name) + '</option>';
+  });
+
+  sel.innerHTML = html;
+  var exists = CORE_EXPENSE_CATEGORIES.some(function(c) { return c.value === curVal; }) || customExpenseCategories.indexOf(curVal) !== -1;
+  sel.value = exists ? curVal : CORE_EXPENSE_CATEGORIES[0].value;
+  onExpenseCategoryChange();
+}
+
+function onExpenseCategoryChange() {
+  var sel = document.getElementById('exp_cat');
+  var delBtn = document.getElementById('btnDelCustomExpCat');
+  if (!sel || !delBtn) return;
+  var val = sel.value;
+  var isCustom = customExpenseCategories.indexOf(val) !== -1 && !CORE_EXPENSE_CATEGORIES.some(function(c) { return c.value === val; });
+  if (isCustom) delBtn.classList.remove('hidden');
+  else delBtn.classList.add('hidden');
+}
+
+async function initExpenseCategoriesDropdown() {
+  populateExpenseCategoryDropdown();
+  await loadExpenseCategoriesFromSupabase();
+  populateExpenseCategoryDropdown();
+}
+
+async function promptAddExpenseCategory() {
+  var newName = await kcPrompt({
+    title: "បន្ថែមឈ្មោះចំណាយថ្មី",
+    message: "សូមវាយឈ្មោះប្រភេទចំណាយថ្មី (ឧ៖ ថ្លៃឈ្នួលផ្ទះ, ថ្លៃអ៊ីនធឺណិត, ថ្លៃទឹកកក...)៖",
+    defaultValue: "",
+    confirmText: "រក្សាទុកឈ្មោះថ្មី",
+    inputType: "text"
+  });
+
+  if (newName === null) return;
+  var cleanName = String(newName).trim();
+  if (!cleanName) {
+    showToast("សូមបញ្ចូលឈ្មោះចំណាយ!", "error");
+    return;
+  }
+
+  var existsInCore = CORE_EXPENSE_CATEGORIES.some(function(c) { return c.value.toLowerCase() === cleanName.toLowerCase(); });
+  var existsInCustom = customExpenseCategories.some(function(c) { return c.toLowerCase() === cleanName.toLowerCase(); });
+  if (existsInCore || existsInCustom) {
+    var matchedVal = existsInCore
+      ? CORE_EXPENSE_CATEGORIES.find(function(c) { return c.value.toLowerCase() === cleanName.toLowerCase(); }).value
+      : customExpenseCategories.find(function(c) { return c.toLowerCase() === cleanName.toLowerCase(); });
+    populateExpenseCategoryDropdown(matchedVal);
+    showToast("ឈ្មោះចំណាយ [" + matchedVal + "] មានក្នុងបញ្ជីរួចហើយ!", "info");
+    return;
+  }
+
+  customExpenseCategories.push(cleanName);
+  try {
+    const { error } = await supabaseClient.from('settings').upsert([
+      { key: 'Store_Expense_Categories', value: JSON.stringify(customExpenseCategories) }
+    ]);
+    if (error) throw error;
+
+    populateExpenseCategoryDropdown(cleanName);
+    showToast("បានបន្ថែម និងរក្សាទុកឈ្មោះចំណាយ [" + cleanName + "] ជោគជ័យ!", "success");
+  } catch(err) {
+    customExpenseCategories = customExpenseCategories.filter(function(c) { return c !== cleanName; });
+    showToast("កំហុសរក្សាទុក៖ " + err.message, "error");
+  }
+}
+
+async function deleteSelectedCustomExpenseCategory() {
+  var sel = document.getElementById('exp_cat');
+  if (!sel) return;
+  var val = sel.value;
+  if (customExpenseCategories.indexOf(val) === -1) return;
+
+  var ok = await kcConfirm({
+    title: "លុបឈ្មោះចំណាយថ្មី",
+    message: "តើអ្នកចង់លុបឈ្មោះចំណាយ [" + val + "] ចេញពីបញ្ជីជម្រើសមែនទេ? (ទិន្នន័យចំណាយចាស់ៗដែលបានកត់ត្រារួចមិនបាត់បង់ឡើយ)",
+    type: "danger",
+    confirmText: "យល់ព្រមលុប"
+  });
+  if (!ok) return;
+
+  var prevList = customExpenseCategories.slice();
+  customExpenseCategories = customExpenseCategories.filter(function(c) { return c !== val; });
+  try {
+    const { error } = await supabaseClient.from('settings').upsert([
+      { key: 'Store_Expense_Categories', value: JSON.stringify(customExpenseCategories) }
+    ]);
+    if (error) throw error;
+
+    populateExpenseCategoryDropdown(CORE_EXPENSE_CATEGORIES[0].value);
+    showToast("បានលុបឈ្មោះចំណាយ [" + val + "] ចេញពីបញ្ជីជោគជ័យ!", "success");
+  } catch(err) {
+    customExpenseCategories = prevList;
+    showToast("កំហុស៖ " + err.message, "error");
+  }
 }
 
 async function fetchExpensesHistory() {
