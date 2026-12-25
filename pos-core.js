@@ -323,29 +323,15 @@ async function renderDashboardModule() {
       '</div>' +
     '</div>' +
 
-    // 📦 ជួរកណ្តាល៖ ចំនួនលក់ថ្ងៃនេះ & ស្តុកក្នុងឃ្លាំង
-    '<div class="grid grid-cols-1 lg:grid-cols-2 gap-3.5">' +
-      '<div class="card p-4 sm:p-5 border-t-4 border-blue-600 shadow-md mb-0 bg-white">' +
-        '<h3 class="font-bold text-gray-800 text-xs sm:text-sm mb-2.5 flex items-center gap-2">' +
-          '<i class="fas fa-boxes text-blue-600"></i>ចំនួនទឹក/ទំនិញដកលក់ថ្ងៃនេះ' +
-        '</h3>' +
-        '<div id="dashProductQtyArea" class="space-y-1.5 text-xs max-h-72 overflow-y-auto pr-1">កំពុងគណនា...</div>' +
-      '</div>' +
-
-      '<div class="card p-4 sm:p-5 border-t-4 border-orange-500 shadow-md mb-0 bg-white">' +
-        '<div class="flex justify-between items-center mb-2.5">' +
-          '<h3 class="font-bold text-gray-800 text-xs sm:text-sm flex items-center gap-1.5">' +
-            '<i class="fas fa-boxes-stacked text-orange-500"></i> ស្តុកទំនិញក្នុងឃ្លាំង & ដំណឹងជិតអស់' +
-          '</h3>' +
-          '<button onclick="loadModule(\'StockRep\')" class="px-2.5 py-1 bg-orange-50 hover:bg-orange-100 text-orange-700 rounded-lg text-[10px] sm:text-xs font-bold border border-orange-200 active:scale-95 transition flex items-center gap-1 shadow-2xs">' +
-            '<i class="fas fa-arrow-up-right-from-square text-[9px]"></i> របាយការណ៍ស្តុក' +
-          '</button>' +
-        '</div>' +
-        '<div id="dashStockAlertArea" class="space-y-1.5 text-xs max-h-72 overflow-y-auto pr-1">កំពុងឆែកមើលស្តុក...</div>' +
-      '</div>' +
+    // 📦 កាតទី ១៖ ចំនួនទឹក/ទំនិញដកលក់ថ្ងៃនេះ
+    '<div class="card p-4 sm:p-5 border-t-4 border-blue-600 shadow-md mb-0 bg-white">' +
+      '<h3 class="font-bold text-gray-800 text-xs sm:text-sm mb-2.5 flex items-center gap-2">' +
+        '<i class="fas fa-boxes text-blue-600"></i>ចំនួនទឹក/ទំនិញដកលក់ថ្ងៃនេះ' +
+      '</h3>' +
+      '<div id="dashProductQtyArea" class="space-y-1.5 text-xs max-h-72 overflow-y-auto pr-1">កំពុងគណនា...</div>' +
     '</div>' +
 
-    // 📋 តារាងប្រតិបត្តិការដកទំនិញតាមថ្ងៃ (មិនសរុបចូលគ្នា + គ្មានប៊ូតុងកែ/លុប)
+    // 📋 កាតទី ២៖ តារាងប្រតិបត្តិការដកទំនិញតាមថ្ងៃ
     '<div class="card p-4 sm:p-5 border-t-4 border-emerald-600 shadow-md mb-0 bg-white">' +
       '<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">' +
         '<div>' +
@@ -377,6 +363,19 @@ async function renderDashboardModule() {
           '</tbody>' +
         '</table>' +
       '</div>' +
+    '</div>' +
+
+    // 📦 កាតទី ៣ (ខាងក្រោម)៖ ស្តុកទំនិញក្នុងឃ្លាំង & ដំណឹងជិតអស់
+    '<div class="card p-4 sm:p-5 border-t-4 border-orange-500 shadow-md mb-0 bg-white">' +
+      '<div class="flex justify-between items-center mb-2.5">' +
+        '<h3 class="font-bold text-gray-800 text-xs sm:text-sm flex items-center gap-1.5">' +
+          '<i class="fas fa-boxes-stacked text-orange-500"></i> ស្តុកទំនិញក្នុងឃ្លាំង & ដំណឹងជិតអស់' +
+        '</h3>' +
+        '<button onclick="loadModule(\'StockRep\')" class="px-2.5 py-1 bg-orange-50 hover:bg-orange-100 text-orange-700 rounded-lg text-[10px] sm:text-xs font-bold border border-orange-200 active:scale-95 transition flex items-center gap-1 shadow-2xs">' +
+          '<i class="fas fa-arrow-up-right-from-square text-[9px]"></i> របាយការណ៍ស្តុក' +
+        '</button>' +
+      '</div>' +
+      '<div id="dashStockAlertArea" class="space-y-1.5 text-xs max-h-72 overflow-y-auto pr-1">កំពុងឆែកមើលស្តុក...</div>' +
     '</div>' +
   '</div>';
 
