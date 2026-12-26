@@ -398,11 +398,14 @@ async function fetchSettlementOverviewData() {
     (todayUnpaids || []).forEach(function(u) {
       // 🛡️ ផ្ទៀងផ្ទាត់បន្ថែមដោយប្រើកូនសោរម៉ោងកម្ពុជា
       if (isTodayInCambodia(u.created_at)) {
-        if (u.customer_name && u.customer_name !== "Walk-in") {
-          custSet.add(u.customer_name);
+        var remainUnpaid = Math.max(0, parseFloat(u.total || 0) - parseFloat(u.paid_khr || 0));
+        if (remainUnpaid > 0) {
+          if (u.customer_name && u.customer_name !== "Walk-in") {
+            custSet.add(u.customer_name);
+          }
+          todayTotalSum += remainUnpaid;
+          filteredTodayList.push(u);
         }
-        todayTotalSum += parseFloat(u.total || 0);
-        filteredTodayList.push(u);
       }
     });
 
@@ -428,12 +431,18 @@ async function fetchSettlementOverviewData() {
             ('<br><span class="text-[9.5px] text-amber-950 font-black bg-amber-100 border border-amber-300 px-1.5 py-0.5 rounded-md inline-flex items-center gap-1 mt-0.5"><i class="fas fa-truck text-[9px] text-amber-600"></i>ដកជំនួសដោយ៖ ' + item.recorded_by + '</span>') : 
             (item.recorded_by && item.recorded_by === 'Admin' ? '<br><small class="text-slate-400 font-normal text-[9px]">កត់ត្រាដោយ Admin</small>' : '');
 
+          var paidBefore = parseFloat(item.paid_khr || 0);
+          var remainUnpaidAmt = Math.max(0, parseFloat(item.total || 0) - paidBefore);
+          var prePaidNote = (paidBefore > 0)
+            ? ('<br><small class="text-blue-700 font-bold text-[9px]">(បានបង់មុន: ៛ ' + paidBefore.toLocaleString() + ')</small>')
+            : '';
+
           html += '<tr class="border-b hover:bg-gray-50">' +
             '<td class="p-2.5 text-gray-500 whitespace-nowrap text-[10px]">' + timeStr + '</td>' +
             '<td class="p-2.5 font-bold text-gray-800">' + item.customer_name + withdrawTag + '</td>' +
             '<td class="p-2.5">' + item.product_name + '</td>' +
             '<td class="p-2.5 text-center font-bold text-blue-700">' + item.qty + '</td>' +
-            '<td class="p-2.5 text-right font-bold text-orange-700 whitespace-nowrap">៛ ' + Number(item.total).toLocaleString() + '</td>' +
+            '<td class="p-2.5 text-right font-bold text-orange-700 whitespace-nowrap">៛ ' + Number(remainUnpaidAmt).toLocaleString() + prePaidNote + '</td>' +
             '<td class="p-2.5 text-center">' +
               '<button onclick="selectCustomerForSettlement(\'' + safeName + '\')" class="px-3 py-1 bg-green-600 hover:bg-green-700 text-white rounded-lg font-bold text-xs shadow active:scale-95 transition flex items-center gap-1 mx-auto">' +
                 '<i class="fas fa-hand-holding-usd"></i> ចុចទូទាត់' +
