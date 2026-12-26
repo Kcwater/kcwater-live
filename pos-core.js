@@ -406,7 +406,7 @@ async function loadDashboardData() {
       supabaseClient.from('transactions').select('*').gte('created_at', monthQueryStart).order('created_at', { ascending: false }),
       supabaseClient.from('settlements').select('*').gte('settled_at', todayQueryStart),
       supabaseClient.from('expenses').select('*').gte('created_at', monthQueryStart),
-      supabaseClient.from('transactions').select('total').eq('status', 'Unpaid'),
+      supabaseClient.from('transactions').select('total, paid_khr').eq('status', 'Unpaid'),
       supabaseClient.from('settlements').select('id, customer_name, balance_khr').order('id', { ascending: false })
     ]);
 
@@ -487,8 +487,10 @@ async function loadDashboardData() {
     var netProfitKHR = monthSalesKHR - totalMonthExpensesKHR;
 
     var totalDebtKHR = 0;
-    (unpaids || []).forEach(u => { totalDebtKHR += parseFloat(u.total || 0); });
-
+    (unpaids || []).forEach(function(u) {
+      var remainUnpaid = Math.max(0, parseFloat(u.total || 0) - parseFloat(u.paid_khr || 0));
+      totalDebtKHR += remainUnpaid;
+    });
     var latestSettleSeen = {};
     (allSettleBalances || []).forEach(function(s) {
       var cName = (s.customer_name || "").trim();
