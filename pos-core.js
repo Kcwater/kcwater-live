@@ -1801,18 +1801,33 @@ function renderProductGrid() {
       '<div class="text-[10px] sm:text-[11px] font-black text-blue-700">' + usdText + '</div>' +
     '</div>';
 
+    var isOutOfStock = (p.type === 'ទិញគេ' && parseFloat(p.stock || 0) <= 0);
     var imgUrl = p.img || "https://cdn-icons-png.flaticon.com/512/3100/3100566.png";
     var spBadge = isMonthly ? 
       '<span class="absolute top-2 left-2 bg-amber-100 text-amber-900 text-[9px] font-black px-1.5 py-0.2 rounded-full border border-amber-300">🔒 តម្លៃកុងត្រា</span>' : 
       (sp ? '<span class="absolute top-2 left-2 bg-yellow-100 text-yellow-800 text-[9px] font-black px-1.5 py-0.2 rounded-full border border-yellow-300">តម្លៃពិសេស</span>' : '');
 
-    html += '<div onclick="openProductModal(\'' + p.id + '\')" class="bg-white p-3 rounded-2xl shadow-sm hover:shadow-xl border border-gray-100 hover:border-green-400 transition-all cursor-pointer active:scale-95 flex flex-col items-center justify-between text-center relative group">' +
+    var stockBadgeHtml = isOutOfStock
+      ? '<span class="absolute top-2 right-2 bg-red-600 text-white text-[9px] font-black px-2 py-0.5 rounded-full shadow-xs">🚫 អស់ស្តុក</span>'
+      : '<span class="absolute top-2 right-2 bg-green-100 text-green-800 text-[9px] font-bold px-1.5 py-0.2 rounded-full">' + (p.type === 'ផលិតឯង' ? 'ផលិតឯង' : ('សល់ ' + p.stock)) + '</span>';
+
+    var cardClass = isOutOfStock
+      ? 'bg-slate-100 p-3 rounded-2xl shadow-2xs border border-red-200 opacity-50 grayscale cursor-not-allowed flex flex-col items-center justify-between text-center relative select-none'
+      : 'bg-white p-3 rounded-2xl shadow-sm hover:shadow-xl border border-gray-100 hover:border-green-400 transition-all cursor-pointer active:scale-95 flex flex-col items-center justify-between text-center relative group';
+
+    var cardClick = isOutOfStock ? '' : 'onclick="openProductModal(\'' + p.id + '\')"';
+
+    var bottomBtnHtml = isOutOfStock
+      ? '<div class="mt-2 w-full py-1.5 bg-red-100 text-red-700 rounded-xl text-xs font-black flex items-center justify-center gap-1 border border-red-200">🚫 អស់ស្តុក</div>'
+      : '<div class="mt-2 w-full py-1.5 bg-green-50 group-hover:bg-green-600 text-green-700 group-hover:text-white rounded-xl text-xs font-bold transition-colors flex items-center justify-center gap-1"><i class="fas fa-plus text-[10px]"></i> រើសទិញ</div>';
+
+    html += '<div ' + cardClick + ' class="' + cardClass + '">' +
       spBadge +
-      '<span class="absolute top-2 right-2 bg-green-100 text-green-800 text-[9px] font-bold px-1.5 py-0.2 rounded-full">' + (p.type === 'ផលិតឯង' ? 'ផលិតឯង' : ('សល់ ' + p.stock)) + '</span>' +
+      stockBadgeHtml +
       '<div class="w-16 h-16 sm:w-20 sm:h-20 flex items-center justify-center mb-1"><img src="' + imgUrl + '" class="max-w-full max-h-full object-contain drop-shadow-sm"></div>' +
       '<h4 class="text-xs sm:text-sm font-bold text-gray-800 line-clamp-2 h-8 flex items-center justify-center">' + p.name + '</h4>' +
       priceDisplay +
-      '<div class="mt-2 w-full py-1.5 bg-green-50 group-hover:bg-green-600 text-green-700 group-hover:text-white rounded-xl text-xs font-bold transition-colors flex items-center justify-center gap-1"><i class="fas fa-plus text-[10px]"></i> រើសទិញ</div>' +
+      bottomBtnHtml +
     '</div>';
   });
 
@@ -2022,6 +2037,10 @@ function openProductModal(id) {
 
   var p = allProducts.find(item => item.id === id);
   if (!p) return;
+  if (p.type === 'ទិញគេ' && parseFloat(p.stock || 0) <= 0) {
+    showToast("🚫 ទំនិញ [" + p.name + "] អស់ស្តុកហើយ!", "error");
+    return;
+  }
   selectedModalProduct = p;
 
   var custNameEl = document.getElementById('posCustSelect');
