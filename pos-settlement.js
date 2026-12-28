@@ -1135,7 +1135,21 @@ async function submitSettlementPayment() {
     }
 
     if (typeof generateReceiptImage === 'function') {
-      generateReceiptImage("SET-" + new Date().getTime(), currentSettlementCustomer, totalDue, paid, receiptItems, "វិក្កយបត្រទូទាត់ប្រាក់ (SETTLEMENT)");
+      generateReceiptImage(
+        "SET-" + new Date().getTime(),
+        currentSettlementCustomer,
+        totalDue,
+        paid,
+        receiptItems,
+        "វិក្កយបត្រទូទាត់ប្រាក់ (SETTLEMENT)",
+        0,
+        null,
+        {
+          method: currentSettlementPayMode,
+          cashKhr: cashKhrRecorded,
+          scanKhr: scanKhrRecorded
+        }
+      );
     }
 
     await kcAlert({
