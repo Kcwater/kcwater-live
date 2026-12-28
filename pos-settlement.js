@@ -132,9 +132,7 @@ async function renderSettlementModule() {
       '</div>' +
     '</div>' +
 
-  '</div>' +
-
-    // 🧾 ប្រវត្តិទូទាត់ថ្មីៗ (សម្រាប់ Admin ត្រួតពិនិត្យ / បោះបង់ការទូទាត់ខុស)
+ // 🧾 ប្រវត្តិទូទាត់ថ្មីៗ (សម្រាប់ Admin ត្រួតពិនិត្យ / បោះបង់ការទូទាត់ខុស)
     '<div class="card border-t-4 border-emerald-600 shadow-xl p-3.5 sm:p-5 mb-0 bg-white rounded-2xl">' +
       '<div class="flex justify-between items-center mb-2.5">' +
         '<h4 class="font-bold text-gray-800 text-xs sm:text-sm flex items-center gap-2">' +
@@ -157,6 +155,7 @@ async function renderSettlementModule() {
         '</table>' +
       '</div>' +
     '</div>' +
+'</div>' +
 
   // 🌟 ផ្ទាំង POP-UP MODAL គិតលុយចំកណ្តាលអេក្រង់
   '<div id="settlementActionModal" class="fixed inset-0 z-[7000] flex items-center justify-center p-3 sm:p-4 hidden overflow-y-auto">' +
