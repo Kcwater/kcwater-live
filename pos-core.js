@@ -2985,7 +2985,13 @@ if (isMonthlyCustomer) {
         (isDebtWithdrawal ? 0 : paid), 
         cart, 
         isDebtWithdrawal ? "ប័ណ្ណដកទំនិញ (WITHDRAWAL VOUCHER)" : "វិក្កយបត្រលក់ទំនិញ (RECEIPT)", 
-        calc.discountK
+        calc.discountK,
+        null,
+        isDebtWithdrawal ? null : {
+          method: currentPosPayMethod,
+          cashKhr: (currentPosPayMethod === 'Cash') ? Math.min(paid, calc.finalTotal) : 0,
+          scanKhr: (currentPosPayMethod === 'ABA') ? Math.min(paid, calc.finalTotal) : 0
+        }
       );
     }
 
@@ -3038,10 +3044,10 @@ var lastReceiptRenderArgs = null;
 function switchReceiptQrCurrency(curr) {
   if (!lastReceiptRenderArgs) return;
   var a = lastReceiptRenderArgs;
-  generateReceiptImage(a.tid, a.cust, a.total, a.paid, a.items, a.titleText, a.discountAmount, curr);
+  generateReceiptImage(a.tid, a.cust, a.total, a.paid, a.items, a.titleText, a.discountAmount, curr, a.paymentInfo);
 }
 
-function generateReceiptImage(tid, cust, total, paid, items, titleText, discountAmount, qrCurrOverride) {
+function generateReceiptImage(tid, cust, total, paid, items, titleText, discountAmount, qrCurrOverride, paymentInfo) {
   lastReceiptRenderArgs = {
     tid: tid,
     cust: cust,
@@ -3049,7 +3055,8 @@ function generateReceiptImage(tid, cust, total, paid, items, titleText, discount
     paid: paid,
     items: items,
     titleText: titleText,
-    discountAmount: discountAmount
+    discountAmount: discountAmount,
+    paymentInfo: paymentInfo
   };
 
   var qrCurr = (qrCurrOverride === 'USD') ? 'USD' : 'KHR';
@@ -3127,17 +3134,6 @@ function generateReceiptImage(tid, cust, total, paid, items, titleText, discount
   });
 
   var prodSummaryBoxHtml = '';
-  var summaryKeys = Object.keys(prodQtyMap);
-  if (summaryKeys.length > 0) {
-    prodSummaryBoxHtml = '<div style="margin-top:6px; margin-bottom:10px; padding:7px 10px; background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; font-size:10.5px; line-height:1.7;">' +
-      '<b style="color:#0f172a; display:block; margin-bottom:2px;">📦 សរុបបរិមាណតាមមុខទំនិញ៖</b>';
-    summaryKeys.forEach(function(k) {
-      var unitLabel = (k.indexOf("ធុង") !== -1) ? "ធុង" : ((k.indexOf("យួរ") !== -1) ? "យួរ" : ((k.indexOf("កេស") !== -1) ? "កេស" : ((k.indexOf("បាវ") !== -1) ? "បាវ" : ((k.indexOf("កំប៉ុង") !== -1) ? "កំប៉ុង" : ((k.indexOf("ដប") !== -1) ? "ដប" : "ឯកតា")))));
-      prodSummaryBoxHtml += '<span style="display:inline-block; margin-right:12px; color:#334155;">• ' + k + '៖ <b style="color:#1d4ed8;">' + Number(prodQtyMap[k]).toLocaleString() + ' ' + unitLabel + '</b></span>';
-    });
-    prodSummaryBoxHtml += '</div>';
-  }
-
   var isDriverWithdraw = (currentUser && (currentUser.role === 'Driver' || (currentUser.linkedBoss && currentUser.linkedBoss.trim() !== '')) && currentUser.type !== 'CompanyDriver');
   var driverWithdrawLine = isDriverWithdraw ? 
     ('អ្នកមកដកផ្ទាល់៖ <b style="color:#b45309;">' + currentUser.fullName + ' (កូនចៅ/អ្នកដឹក)</b><br>') : '';
@@ -3259,7 +3255,7 @@ function generateReceiptImage(tid, cust, total, paid, items, titleText, discount
     '<div style="text-align:center; border-bottom:2px dashed #16a34a; padding-bottom:10px; margin-bottom:10px;">' +
       '<b style="font-size:17px; color:#15803d; letter-spacing:0.5px;">រោងចក្រទឹកបរិសុទ្ធ ខេ ស៊ី (KC WATER)</b><br>' +
       '<span style="font-size:10.5px; color:#64748b; font-weight:bold;">ទីតាំង៖ ក្រុងប៉ោយប៉ែត | ទូរស័ព្ទ៖ 077 934 748, 066 934 748</span><br>' +
-      '<div style="display:inline-block; margin-top:6px; padding:3px 14px; background:#f0fdf4; border:1px solid #86efac; border-radius:20px; font-size:11px; font-weight:bold; color:#166534;">' + 
+      '<div style="display:inline-block; margin-top:6px; padding:4px 16px; background:#f0fdf4; border:1px solid #86efac; border-radius:20px; font-size:12px; line-height:1.9; font-weight:bold; color:#166534;">' + 
         (titleText || 'វិក្កយបត្រលក់ទំនិញ (RECEIPT)') + 
       '</div>' +
     '</div>' +
@@ -3287,6 +3283,24 @@ function generateReceiptImage(tid, cust, total, paid, items, titleText, discount
         '<span>សរុបទឹកប្រាក់ត្រូវបង់៖</span><b>៛ ' + total.toLocaleString() + '</b>' +
       '</div>' +
       '<div style="display:flex; justify-content:space-between; color:#334155;"><span>ស្ថានភាពទូទាត់៖</span>' + statusBadgeText + '</div>' +
+      (function() {
+        if (!(total > 0 && paid > 0 && paymentInfo && paymentInfo.method)) return '';
+        var m = String(paymentInfo.method || '').trim();
+        var cAmt = Math.round(parseFloat(paymentInfo.cashKhr || 0));
+        var sAmt = Math.round(parseFloat(paymentInfo.scanKhr || 0));
+        if (m === 'Split') {
+          return '<div style="display:flex; justify-content:space-between; color:#0f172a;"><span>វិធីទូទាត់៖</span><b style="color:#6d28d9;">ចម្រុះ (លុយសុទ្ធ + ធនាគារ)</b></div>' +
+                 '<div style="display:flex; justify-content:space-between; color:#15803d; padding-left:8px;"><span>• លុយសុទ្ធ (Cash)៖</span><b>៛ ' + cAmt.toLocaleString() + '</b></div>' +
+                 '<div style="display:flex; justify-content:space-between; color:#1d4ed8; padding-left:8px;"><span>• បាញ់តាមធនាគារ (ABA)៖</span><b>៛ ' + sAmt.toLocaleString() + '</b></div>';
+        }
+        if (m === 'ABA') {
+          return '<div style="display:flex; justify-content:space-between; color:#1d4ed8;"><span>វិធីទូទាត់៖</span><b>📱 បាញ់តាមធនាគារ (ABA)</b></div>';
+        }
+        if (m === 'Cash') {
+          return '<div style="display:flex; justify-content:space-between; color:#15803d;"><span>វិធីទូទាត់៖</span><b>💵 លុយសុទ្ធ (Cash)</b></div>';
+        }
+        return '';
+      })() +
       (paid > 0 && !isPaidComplete ?
         ('<div style="display:flex; justify-content:space-between; color:#1d4ed8;"><span>បានបង់មុន៖</span><b>៛ ' + paid.toLocaleString() + '</b></div>' +
          '<div style="display:flex; justify-content:space-between; color:#c2410c; font-weight:bold;"><span>នៅខ្វះត្រូវបង់៖</span><b>៛ ' + remainingDue.toLocaleString() + '</b></div>') : '') +
