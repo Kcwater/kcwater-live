@@ -194,8 +194,14 @@ function renderStockModule() {
                 '<span id="pOnlinePrPreviewHint" class="text-[9.5px] font-black text-emerald-700"></span>' +
               '</div>' +
               '<input type="number" id="pOnlinePr" oninput="updateProductCostPreviewLive()" placeholder="ឧ៖ 1500" class="font-black text-emerald-800 bg-white border border-emerald-300 rounded-xl p-2 w-full outline-none text-xs sm:text-sm">' +
+              '<div class="mt-1.5 pt-1.5 border-t border-emerald-200/70">' +
+                '<div class="flex justify-between items-center mb-0.5">' +
+                  '<label class="text-[9.5px] font-extrabold text-rose-700 uppercase">🏷️ បញ្ចុះតម្លៃ Web (៛)</label>' +
+                  '<span id="pOnlineDiscPreviewHint" class="text-[9.5px] font-black text-rose-700"></span>' +
+                '</div>' +
+                '<input type="number" id="pOnlineDiscount" oninput="updateProductCostPreviewLive()" placeholder="ឧ៖ 2000 (ទុកទទេបើមិនបញ្ចុះ)" class="font-black text-rose-700 bg-white border border-rose-300 focus:border-rose-500 rounded-xl p-2 w-full outline-none text-xs">' +
+              '</div>' +
             '</div>' +
-          '</div>' +
 
           '<div>' +
             '<label class="text-[9.5px] font-bold text-emerald-900 uppercase block mb-0.5"><i class="fas fa-file-lines text-emerald-600 mr-1"></i> ការរៀបរាប់ទំនិញ (Web)</label>' +
@@ -305,31 +311,61 @@ function updateProductCostPreviewLive() {
   var coEl = document.getElementById('pCo');
   var prEl = document.getElementById('pPr');
   var opEl = document.getElementById('pOnlinePr');
+  var discEl = document.getElementById('pOnlineDiscount');
+  var tyEl = document.getElementById('pTy');
 
   var coHint = document.getElementById('pCoPreviewHint');
   var prHint = document.getElementById('pPrPreviewHint');
   var opHint = document.getElementById('pOnlinePrPreviewHint');
+  var discHint = document.getElementById('pOnlineDiscPreviewHint');
 
   if (!cuEl) return;
   var curr = cuEl.value.toUpperCase();
   var rateUSD = (typeof exchangeRateUSD !== 'undefined') ? exchangeRateUSD : 4100;
   var rateTHB = (typeof exchangeRateTHB !== 'undefined') ? exchangeRateTHB : 115;
+  var mult = (curr === 'USD') ? rateUSD : ((curr === 'THB') ? rateTHB : 1);
 
   function formatKhrHint(val) {
     var num = parseFloat(val || 0);
     if (num <= 0) return '';
-    if (curr === 'USD') {
-      return '≈ ៛ ' + Math.round(num * rateUSD).toLocaleString();
-    } else if (curr === 'THB') {
-      return '≈ ៛ ' + Math.round(num * rateTHB).toLocaleString();
-    } else {
-      return '';
+    if (curr === 'USD' || curr === 'THB') {
+      return '≈ ៛ ' + Math.round(num * mult).toLocaleString();
     }
+    return '';
   }
 
   if (coHint && coEl) coHint.innerText = formatKhrHint(coEl.value);
   if (prHint && prEl) prHint.innerText = formatKhrHint(prEl.value);
   if (opHint && opEl) opHint.innerText = formatKhrHint(opEl.value);
+
+  if (discHint && discEl && opEl) {
+    var rawOp = parseFloat(opEl.value || 0);
+    var onlineKhr = rawOp > 0 ? (Math.ceil(Math.round(rawOp * mult) / 100) * 100) : 0;
+    var discKhr = Math.max(0, Math.round(parseFloat(discEl.value || 0)));
+
+    if (discKhr > 0 && onlineKhr > 0) {
+      var finalWebKhr = Math.max(0, Math.ceil((onlineKhr - discKhr) / 100) * 100);
+      var rawCo = parseFloat(coEl ? coEl.value || 0 : 0);
+      var costKhr = rawCo > 0 ? Math.round(rawCo * mult) : 0;
+      var isSelfMade = (tyEl && tyEl.value === 'ផលិតឯង');
+
+      if (!isSelfMade && costKhr > 0) {
+        var profit = finalWebKhr - costKhr;
+        if (profit < 0) {
+          discHint.className = 'text-[9.5px] font-black text-red-600';
+          discHint.innerText = '⚠️ ថ្មី: ៛ ' + finalWebKhr.toLocaleString() + ' (ខាត -៛ ' + Math.abs(profit).toLocaleString() + '!)';
+        } else {
+          discHint.className = 'text-[9.5px] font-black text-emerald-700';
+          discHint.innerText = '✅ ថ្មី: ៛ ' + finalWebKhr.toLocaleString() + ' (+៛ ' + profit.toLocaleString() + ')';
+        }
+      } else {
+        discHint.className = 'text-[9.5px] font-black text-rose-700';
+        discHint.innerText = '✅ ថ្មី: ៛ ' + finalWebKhr.toLocaleString();
+      }
+    } else {
+      discHint.innerText = '';
+    }
+  }
 }
 
 function tCF() {
@@ -933,6 +969,8 @@ function cancelEditProduct() {
   if (document.getElementById('pCo')) document.getElementById('pCo').value = '';
   if (document.getElementById('pPr')) document.getElementById('pPr').value = '';
   if (document.getElementById('pOnlinePr')) document.getElementById('pOnlinePr').value = '';
+  if (document.getElementById('pOnlineDiscount')) document.getElementById('pOnlineDiscount').value = '';
+  if (document.getElementById('pOnlineDiscPreviewHint')) document.getElementById('pOnlineDiscPreviewHint').innerText = '';
   if (document.getElementById('pChannel')) document.getElementById('pChannel').value = 'ALL';
   if (document.getElementById('pCategory')) document.getElementById('pCategory').value = 'GROCERY';
   if (document.getElementById('pBadge')) document.getElementById('pBadge').value = 'គុណភាពខ្ពស់';
@@ -1018,13 +1056,17 @@ async function prepareEditProduct(id) {
   if (descInp) descInp.value = p.description || p.desc || '';
   if (catInp) catInp.value = p.category || 'GROCERY';
 
+var discInp = document.getElementById('pOnlineDiscount');
+  if (discInp) discInp.value = '';
+
   try {
     var keysNeeded = [
       'DESC_' + p.id,
       'BADGE_' + p.id,
       'CAT_' + p.id,
       'DEPOT_' + p.id,
-      'ONLINE_SORT_' + p.id
+      'ONLINE_SORT_' + p.id,
+      'DISC_' + p.id
     ];
     const { data: prodSettings } = await supabaseClient
       .from('settings')
@@ -1037,6 +1079,9 @@ async function prepareEditProduct(id) {
     if (sMap['DESC_' + p.id] && descInp) descInp.value = sMap['DESC_' + p.id];
     if (sMap['BADGE_' + p.id] && badgeInp) badgeInp.value = sMap['BADGE_' + p.id];
     if (sMap['CAT_' + p.id] && catInp) catInp.value = sMap['CAT_' + p.id];
+    if (sMap['DISC_' + p.id] && parseFloat(sMap['DISC_' + p.id]) > 0 && discInp) {
+      discInp.value = sMap['DISC_' + p.id];
+    }
 
     var currentDepotId = sMap['DEPOT_' + p.id] || 'DEPOT_KC';
     populateProductDepotDropdown(currentDepotId);
@@ -1158,15 +1203,19 @@ async function saveProductToSupabase() {
     }
 
     // 🌐 រក្សាទុក Description, Badge, Category, Online Sort និង ដេប៉ូផ្គត់ផ្គង់ (DEPOT_${prodId})
+    var onlineDiscInp = document.getElementById('pOnlineDiscount');
+    var onlineDiscVal = Math.max(0, Math.round(parseFloat(onlineDiscInp && onlineDiscInp.value !== '' ? onlineDiscInp.value : 0) || 0));
+    if (payload.channel === 'POS') onlineDiscVal = 0;
+
     var settingRows = [
       { key: 'DESC_' + prodId, value: descVal },
       { key: 'BADGE_' + prodId, value: badgeVal },
       { key: 'CAT_' + prodId, value: catVal },
       { key: 'DEPOT_' + prodId, value: depotVal },
-      { key: 'ONLINE_SORT_' + prodId, value: String(sortOnlineNum) }
+      { key: 'ONLINE_SORT_' + prodId, value: String(sortOnlineNum) },
+      { key: 'DISC_' + prodId, value: String(onlineDiscVal) }
     ];
     await supabaseClient.from('settings').upsert(settingRows);
-
     if (typeof kcAlert === 'function') {
       await kcAlert({
         title: "ជោគជ័យ! 🎉",
