@@ -1812,18 +1812,27 @@ async function loadStoreOnlineProducts() {
 
         var rawCurrency = (p.currency || 'KHR').toUpperCase();
         var onlinePrice = parseFloat(p.online_price || p.price || 0);
-        var priceKhr = 0, priceThb = 0, priceUsd = 0;
+        var origPriceKhr = 0, priceThb = 0, priceUsd = 0;
 
         if (rawCurrency === 'USD') {
-          priceKhr = Math.ceil(Math.round(onlinePrice * exchangeRateUSD) / 100) * 100;
+          origPriceKhr = Math.ceil(Math.round(onlinePrice * exchangeRateUSD) / 100) * 100;
           priceUsd = onlinePrice;
-          priceThb = Math.round(priceKhr / exchangeRateTHB);
+          priceThb = Math.round(origPriceKhr / exchangeRateTHB);
         } else if (rawCurrency === 'THB') {
-          priceKhr = Math.ceil(Math.round(onlinePrice * exchangeRateTHB) / 100) * 100;
+          origPriceKhr = Math.ceil(Math.round(onlinePrice * exchangeRateTHB) / 100) * 100;
           priceThb = onlinePrice;
-          priceUsd = parseFloat((priceKhr / exchangeRateUSD).toFixed(2));
+          priceUsd = parseFloat((origPriceKhr / exchangeRateUSD).toFixed(2));
         } else {
-          priceKhr = Math.ceil(Math.round(onlinePrice) / 100) * 100;
+          origPriceKhr = Math.ceil(Math.round(onlinePrice) / 100) * 100;
+          priceThb = Math.round(origPriceKhr / exchangeRateTHB);
+          priceUsd = parseFloat((origPriceKhr / exchangeRateUSD).toFixed(2));
+        }
+
+        var rawDiscKhr = Math.max(0, Math.round(parseFloat(setMap['DISC_' + p.id] || 0) || 0));
+        var priceKhr = (rawDiscKhr > 0 && origPriceKhr > 0) ? Math.max(0, Math.ceil((origPriceKhr - rawDiscKhr) / 100) * 100) : origPriceKhr;
+        var discountKhr = (rawDiscKhr > 0 && origPriceKhr > priceKhr) ? (origPriceKhr - priceKhr) : 0;
+
+        if (discountKhr > 0) {
           priceThb = Math.round(priceKhr / exchangeRateTHB);
           priceUsd = parseFloat((priceKhr / exchangeRateUSD).toFixed(2));
         }
@@ -1835,6 +1844,8 @@ async function loadStoreOnlineProducts() {
           type: p.type || '',
           stock: parseFloat(p.stock || 0),
           isBarrel20L: isBarrel,
+          origPriceKhr: origPriceKhr,
+          discountKhr: discountKhr,
           price: priceKhr,
           priceKhr: priceKhr,
           priceThb: priceThb,
@@ -1918,7 +1929,7 @@ async function loadStoreOnlineProducts() {
       renderCatalogGrid();
     }
 
-    // 🎨 បង្ហាញកាតទំនិញ (គាំទ្រការស្វែងរកទំនិញរហ័ស ០.០១ វិនាទី & ៣ ភាសា)
+    // 🎨 បង្ហាញកាតទំនិញ (ស្ទីកឃ័របញ្ចុះតម្លៃលើរូប + ឆូតក្រហមតម្លៃចាស់ + តម្លៃថ្មី + ៣ ភាសា)
     function renderCatalogGrid(filterCat) {
       filterCat = filterCat || activeCatalogCategoryFilter || 'ALL';
       var grid = document.getElementById('catalogGrid');
@@ -1935,9 +1946,12 @@ async function loadStoreOnlineProducts() {
 
       STORE_CATALOG.forEach(function(item) {
         var isFavorited = (favList.indexOf(String(item.id)) !== -1);
+        var hasDiscountAmt = (parseFloat(item.discountKhr || 0) > 0);
 
         if (filterCat === 'FAVORITES') {
           if (!isFavorited) return;
+        } else if (filterCat === 'DISCOUNT') {
+          if (!hasDiscountAmt) return;
         } else if (filterCat !== 'ALL') {
           var isMatch = (item.cat === filterCat);
           if (filterCat === 'GENERAL' && (item.cat === 'GROCERY' || item.cat === 'HOUSEHOLD' || item.cat === 'GENERAL')) {
@@ -1959,6 +1973,7 @@ async function loadStoreOnlineProducts() {
         var localizedName = getLocalizedProductName({ name: item.raw_name }, currentLang);
         var inCart = (cartItems[item.id] && cartItems[item.id].qty > 0) ? cartItems[item.id].qty : 0;
         var isOutOfStock = (item.type === 'ទិញគេ' && item.stock <= 0);
+        var hasDisc = !isOutOfStock && hasDiscountAmt && (item.origPriceKhr > item.priceKhr);
 
         var promoRule = null;
         if (activePromoConfig && activePromoConfig.rules && activePromoConfig.rules.length > 0) {
@@ -1990,6 +2005,15 @@ async function loadStoreOnlineProducts() {
           }
         }
 
+        // 🏷️ ស្ទីកឃ័របិទលើរូបទំនិញផ្ទាល់ បង្ហាញចំនួនលុយបញ្ចុះតម្លៃ
+        var discStickerHtml = '';
+        if (hasDisc) {
+          var discPrefix = (currentLang === 'en') ? '🏷️ -' : ((currentLang === 'zh') ? '🏷️ 减 -' : '🏷️ ចុះ -');
+          discStickerHtml = '<span style="z-index:20;" class="absolute top-3 left-1 z-20 px-2 py-0.5 rounded-lg bg-gradient-to-r from-rose-600 via-red-600 to-orange-500 text-white text-[10.5px] sm:text-xs font-black shadow-lg border-2 border-white -rotate-12 leading-tight whitespace-nowrap pointer-events-none">' +
+            discPrefix + Number(item.discountKhr).toLocaleString() + '៛' +
+          '</span>';
+        }
+
         var favTitle = (currentLang === 'en') ? 'Favorite' : ((currentLang === 'zh') ? '收藏' : 'ចូលចិត្ត');
         var favBtn = '<button type="button" onclick="toggleFavoriteProduct(\'' + item.id + '\', event)" class="w-7 h-7 rounded-full bg-white/90 hover:bg-rose-50 border border-slate-200 text-xs flex items-center justify-center shadow-2xs active:scale-90 transition shrink-0 ' + 
           (isFavorited ? 'text-rose-500' : 'text-slate-300 hover:text-rose-400') + '" title="' + favTitle + '">' +
@@ -1997,24 +2021,26 @@ async function loadStoreOnlineProducts() {
         '</button>';
 
         var clickAction = isOutOfStock ? '' : 'onclick="openProductDetailModal(\'' + item.id + '\')"';
-        var cardOpacity = isOutOfStock ? 'opacity-60 grayscale-[35%]' : '';
+        var cardOpacity = isOutOfStock ? 'opacity-60 grayscale-[35%]' : (hasDisc ? 'border-rose-300 ring-1 ring-rose-200/70' : '');
 
         var oosBtnTxt = (currentLang === 'en') ? 'Sold Out' : ((currentLang === 'zh') ? '已售罄' : 'អស់ស្តុក');
         var actionBtn = isOutOfStock ? 
           '<span class="text-[10px] font-bold text-red-500 bg-red-50 px-2 py-1 rounded-xl">' + oosBtnTxt + '</span>' : 
           '<div class="relative shrink-0">' +
-            '<button type="button" class="w-8 h-8 rounded-full bg-emerald-600 group-hover:bg-emerald-700 text-white flex items-center justify-center font-black shadow-md active:scale-90 transition">' +
+            '<button type="button" class="w-8 h-8 rounded-full ' + (hasDisc ? 'bg-rose-600 group-hover:bg-rose-700' : 'bg-emerald-600 group-hover:bg-emerald-700') + ' text-white flex items-center justify-center font-black shadow-md active:scale-90 transition">' +
               '<i class="fas fa-plus text-xs"></i>' +
             '</button>' +
             (inCart > 0 ? '<span class="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-rose-500 text-white text-[10px] font-black flex items-center justify-center border-2 border-white shadow-xs animate-in zoom-in duration-200">' + inCart + '</span>' : '') +
           '</div>';
 
+        var origKhrStr = '៛ ' + Number(item.origPriceKhr || 0).toLocaleString();
         var khrStr = '៛ ' + Number(item.priceKhr || 0).toLocaleString();
         var thbStr = '฿ ' + Number(item.priceThb || 0).toLocaleString();
         var usdStr = '$ ' + Number(item.priceUsd || 0).toFixed(2);
 
         var priceDisplay = '<div class="space-y-0.5 text-left">' +
-          '<div class="text-xs sm:text-sm font-black text-emerald-700 leading-tight">' + khrStr + '</div>' +
+          (hasDisc ? '<div class="text-[9.5px] sm:text-[10px] font-bold text-slate-400 line-through decoration-red-500 decoration-2 leading-none">' + origKhrStr + '</div>' : '') +
+          '<div class="text-xs sm:text-sm font-black ' + (hasDisc ? 'text-rose-600' : 'text-emerald-700') + ' leading-tight">' + khrStr + '</div>' +
           '<div class="text-[10px] sm:text-[11px] font-black text-amber-700 leading-none">' + thbStr + '</div>' +
           '<div class="text-[10px] sm:text-[11px] font-black text-blue-700 leading-none">' + usdStr + '</div>' +
         '</div>';
@@ -2024,8 +2050,9 @@ async function loadStoreOnlineProducts() {
             badgeLabel +
             favBtn +
           '</div>' +
-          '<div class="w-full h-24 sm:h-28 flex items-center justify-center p-1.5 my-0.5 bg-slate-50/90 rounded-xl overflow-hidden border border-slate-100 group-hover:bg-emerald-50/40 transition">' + 
-            item.svg + 
+          '<div class="relative w-full h-24 sm:h-28 flex items-center justify-center p-1.5 my-0.5 bg-slate-50/90 rounded-xl overflow-hidden border border-slate-100 group-hover:bg-emerald-50/40 transition">' +
+            item.svg +
+            discStickerHtml +
           '</div>' +
           '<div class="text-left px-0.5 mt-1.5 mb-1">' +
             '<h4 data-trans-key="' + String(item.raw_name || '').replace(/"/g, '&quot;') + '" class="text-[10px] sm:text-xs font-black text-slate-800 line-clamp-2 h-7 sm:h-8 leading-snug group-hover:text-emerald-700 transition">' + localizedName + '</h4>' +
@@ -2056,151 +2083,152 @@ async function loadStoreOnlineProducts() {
 
       grid.innerHTML = html;
     }
-    
-    // ==========================================
-// ❤️ ប្រព័ន្ធគ្រប់គ្រងទំនិញចូលចិត្ត (CUSTOMER FAVORITES ENGINE)
-// ==========================================
-function getCustomerFavoritesList() {
-  try {
-    var raw = localStorage.getItem('kc_customer_favorites');
-    return raw ? JSON.parse(raw) : [];
-  } catch(e) {
-    return [];
-  }
-}
 
-function isProductFavorited(prodId) {
-  var favs = getCustomerFavoritesList();
-  return favs.indexOf(String(prodId)) !== -1;
-}
-
-function toggleFavoriteProduct(prodId, event) {
-  if (event) event.stopPropagation(); // ការពារកុំឱ្យលោតបើកផ្ទាំង Modal ទំនិញ
-  var favs = getCustomerFavoritesList();
-  var idStr = String(prodId);
-  var idx = favs.indexOf(idStr);
-
-  if (idx !== -1) {
-    favs.splice(idx, 1); // ដកចេញពី Favorites
-  } else {
-    favs.push(idStr); // បន្ថែមចូល Favorites
-  }
-
-  try {
-    localStorage.setItem('kc_customer_favorites', JSON.stringify(favs));
-  } catch(e) {}
-
-  // បង្ហាញ UI ឡើងវិញភ្លាមៗ
-  renderCategoryChips();
-  renderCatalogGrid(activeCatalogCategoryFilter);
-}
-
-// ==========================================================================
-// 📂 បញ្ជី CATEGORIES លើ WEB (SYNC ពី SUPABASE អូតូ)
-// ==========================================================================
-var DYNAMIC_STORE_CATEGORIES = [
-  { key: "BARREL", name: "ទឹកធុង ២០L", icon: "💧" },
-  { key: "PACK", name: "ទឹកយួរ / ដប", icon: "📦" },
-  { key: "GROCERY", name: "ស្បៀង & គ្រឿងទេស", icon: "🍚" },
-  { key: "HOUSEHOLD", name: "របស់ប្រើប្រាស់", icon: "🧻" },
-  { key: "EQUIP", name: "បរិក្ខារ / ជើងទម្រ", icon: "🛢️" }
-];
-
-// ==========================================================================
-// 📂 មុខងារបង្កើតប្រអប់ប្រភេទស្វ័យប្រវត្តិ (DYNAMIC CATEGORIES & AUTO-HIDE 0 ITEMS)
-// ==========================================================================
-var activeCatalogCategoryFilter = 'ALL';
-
-function renderCategoryChips() {
-  var container = document.getElementById('categoryChipsContainer');
-  if (!container) return;
-
-  // ១. រាប់ចំនួនទំនិញជាក់ស្តែងតាម Category នីមួយៗ (រាប់គ្រប់ Category ទាំងអស់)
-  var counts = {};
-  STORE_CATALOG.forEach(function(item) {
-    var c = (item.cat || 'GENERAL').toUpperCase();
-    counts[c] = (counts[c] || 0) + 1;
-  });
-
-  // ២. រាប់ចំនួនទំនិញដែលភ្ញៀវបានចុចបេះដូង ❤️
-  var favList = getCustomerFavoritesList();
-  var favCount = 0;
-  STORE_CATALOG.forEach(function(item) {
-    if (favList.indexOf(String(item.id)) !== -1) {
-      favCount++;
+    // ❤️ ប្រព័ន្ធគ្រប់គ្រងទំនិញចូលចិត្ត (CUSTOMER FAVORITES ENGINE)
+    function getCustomerFavoritesList() {
+      try {
+        var raw = localStorage.getItem('kc_customer_favorites');
+        return raw ? JSON.parse(raw) : [];
+      } catch(e) {
+        return [];
+      }
     }
-  });
 
-  // ៣. វចនានុក្រមបកប្រែពាក្យ All & Favorites តាម ៣ ភាសា
-  var labelAll = (currentLang === 'en' ? 'All' : (currentLang === 'zh' ? '全部' : 'ទាំងអស់'));
-  var labelFav = (currentLang === 'en' ? '❤️ Favorites' : (currentLang === 'zh' ? '❤️ 收藏' : '❤️ ចូលចិត្ត')) + (favCount > 0 ? ' (' + favCount + ')' : '');
-
-  var html = '';
-
-  // ក. ប៊ូតុង "ទាំងអស់" (All)
-  var isAllActive = (activeCatalogCategoryFilter === 'ALL');
-  html += '<button type="button" onclick="filterCatalog(\'ALL\', this)" id="catBtn_ALL" class="cat-chip px-4 py-2 rounded-2xl whitespace-nowrap active:scale-95 transition ' + 
-    (isAllActive ? 'bg-emerald-700 text-white shadow-xs font-black' : 'bg-white text-slate-600 border border-slate-200') + '">' + 
-    labelAll + 
-  '</button>';
-
-  // ខ. ប៊ូតុង "❤️ ចូលចិត្ត" (បង្ហាញតែពេល favCount > 0)
-  if (favCount > 0) {
-    var isFavActive = (activeCatalogCategoryFilter === 'FAVORITES');
-    html += '<button type="button" onclick="filterCatalog(\'FAVORITES\', this)" id="catBtn_FAVORITES" class="cat-chip px-3.5 py-2 rounded-2xl whitespace-nowrap active:scale-95 transition flex items-center gap-1 ' + 
-      (isFavActive ? 'bg-rose-600 text-white shadow-xs font-black' : 'bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100') + '">' + 
-      labelFav + 
-    '</button>';
-  } else {
-    if (activeCatalogCategoryFilter === 'FAVORITES') {
-      activeCatalogCategoryFilter = 'ALL';
+    function isProductFavorited(prodId) {
+      var favs = getCustomerFavoritesList();
+      return favs.indexOf(String(prodId)) !== -1;
     }
-  }
 
-  // គ. វចនានុក្រមបកប្រែ ៣ ភាសាសម្រាប់ Category គោល (ប្រើតែពេលមិនទាន់កែឈ្មោះដើម)
-  var defaultTranslations = {
-    BARREL: { en: '20L Barrels', zh: '20L 大桶水', orig: ['ទឹកធុង ២០L'] },
-    PACK: { en: 'Bottled Packs', zh: '瓶装/提装', orig: ['ទឹកយួរ / ដប'] },
-    GROCERY: { en: 'Food & Groceries', zh: '粮油副食', orig: ['ស្បៀង & គ្រឿងទេស'] },
-    HOUSEHOLD: { en: 'Daily Essentials', zh: '日常百货', orig: ['របស់ប្រើប្រាស់', 'របស់ប្រើប្រាស់ & អនាម័យ'] },
-    EQUIP: { en: 'Stands & Equipment', zh: '支架配件', orig: ['បរិក្ខារ & ជើងទម្រ', 'ជើងទម្រ / បរិក្ខារ'] }
-  };
+    function toggleFavoriteProduct(prodId, event) {
+      if (event) event.stopPropagation();
+      var favs = getCustomerFavoritesList();
+      var idStr = String(prodId);
+      var idx = favs.indexOf(idStr);
 
-  // ឃ. បង្កើតប៊ូតុងតាម Dynamic Categories (បង្ហាញតាមឈ្មោះ & Icon ថ្មីពី Settings ១០០%)
-  DYNAMIC_STORE_CATEGORIES.forEach(function(cat) {
-    var cKey = cat.key.toUpperCase();
-    var itemCount = counts[cKey] || 0;
-
-    if (itemCount > 0) { // ✅ បង្ហាញតែ Category ណាដែលមានទំនិញ
-      var isActive = (activeCatalogCategoryFilter === cKey);
-      var iconStr = cat.icon || '📦';
-      var rawCatName = (cat.name || '').trim();
-      var displayName = '';
-
-      if (currentLang === 'km') {
-        displayName = iconStr + ' ' + rawCatName;
-      } else if (defaultTranslations[cKey] && defaultTranslations[cKey].orig.indexOf(rawCatName) !== -1) {
-        displayName = iconStr + ' ' + (defaultTranslations[cKey][currentLang] || rawCatName);
+      if (idx !== -1) {
+        favs.splice(idx, 1);
       } else {
-        var translatedCatName = getLocalizedText(rawCatName, currentLang);
-        var safeTransKey = rawCatName.replace(/"/g, '&quot;');
-        displayName = iconStr + ' <span data-trans-key="' + safeTransKey + '">' + translatedCatName + '</span>';
+        favs.push(idStr);
       }
 
-      html += '<button type="button" onclick="filterCatalog(\'' + cKey + '\', this)" id="catBtn_' + cKey + '" class="cat-chip px-4 py-2 rounded-2xl whitespace-nowrap active:scale-95 transition ' + 
-        (isActive ? 'bg-emerald-700 text-white shadow-xs font-black' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50') + '">' + 
-        displayName + 
-      '</button>';
-    }
-  });
-  container.innerHTML = html;
-}
+      try {
+        localStorage.setItem('kc_customer_favorites', JSON.stringify(favs));
+      } catch(e) {}
 
-function filterCatalog(cat, btn) {
-  activeCatalogCategoryFilter = cat;
-  renderCategoryChips();
-  renderCatalogGrid(cat);
-}
+      renderCategoryChips();
+      renderCatalogGrid(activeCatalogCategoryFilter);
+    }
+
+    var DYNAMIC_STORE_CATEGORIES = [
+      { key: "BARREL", name: "ទឹកធុង ២០L", icon: "💧" },
+      { key: "PACK", name: "ទឹកយួរ / ដប", icon: "📦" },
+      { key: "GROCERY", name: "ស្បៀង & គ្រឿងទេស", icon: "🍚" },
+      { key: "HOUSEHOLD", name: "របស់ប្រើប្រាស់", icon: "🧻" },
+      { key: "EQUIP", name: "បរិក្ខារ / ជើងទម្រ", icon: "🛢️" }
+    ];
+
+    var activeCatalogCategoryFilter = 'ALL';
+
+    function renderCategoryChips() {
+      var container = document.getElementById('categoryChipsContainer');
+      if (!container) return;
+
+      var counts = {};
+      STORE_CATALOG.forEach(function(item) {
+        var c = (item.cat || 'GENERAL').toUpperCase();
+        counts[c] = (counts[c] || 0) + 1;
+      });
+
+      var favList = getCustomerFavoritesList();
+      var favCount = 0;
+      var discCount = 0;
+      STORE_CATALOG.forEach(function(item) {
+        if (favList.indexOf(String(item.id)) !== -1) {
+          favCount++;
+        }
+        if (parseFloat(item.discountKhr || 0) > 0) {
+          discCount++;
+        }
+      });
+
+      var labelAll = (currentLang === 'en' ? 'All' : (currentLang === 'zh' ? '全部' : 'ទាំងអស់'));
+      var labelDisc = (currentLang === 'en' ? '🔥 On Sale' : (currentLang === 'zh' ? '🔥 特惠降价' : '🔥 បញ្ចុះតម្លៃ')) + ' (' + discCount + ')';
+      var labelFav = (currentLang === 'en' ? '❤️ Favorites' : (currentLang === 'zh' ? '❤️ 收藏' : '❤️ ចូលចិត្ត')) + (favCount > 0 ? ' (' + favCount + ')' : '');
+
+      var html = '';
+
+      var isAllActive = (activeCatalogCategoryFilter === 'ALL');
+      html += '<button type="button" onclick="filterCatalog(\'ALL\', this)" id="catBtn_ALL" class="cat-chip px-4 py-2 rounded-2xl whitespace-nowrap active:scale-95 transition ' + 
+        (isAllActive ? 'bg-emerald-700 text-white shadow-xs font-black' : 'bg-white text-slate-600 border border-slate-200') + '">' + 
+        labelAll + 
+      '</button>';
+
+      if (discCount > 0) {
+        var isDiscActive = (activeCatalogCategoryFilter === 'DISCOUNT');
+        html += '<button type="button" onclick="filterCatalog(\'DISCOUNT\', this)" id="catBtn_DISCOUNT" class="cat-chip px-3.5 py-2 rounded-2xl whitespace-nowrap active:scale-95 transition flex items-center gap-1 ' + 
+          (isDiscActive ? 'bg-gradient-to-r from-rose-600 to-orange-500 text-white shadow-sm font-black' : 'bg-rose-50 text-rose-700 border border-rose-300 hover:bg-rose-100 font-black') + '">' + 
+          labelDisc + 
+        '</button>';
+      } else {
+        if (activeCatalogCategoryFilter === 'DISCOUNT') {
+          activeCatalogCategoryFilter = 'ALL';
+        }
+      }
+
+      if (favCount > 0) {
+        var isFavActive = (activeCatalogCategoryFilter === 'FAVORITES');
+        html += '<button type="button" onclick="filterCatalog(\'FAVORITES\', this)" id="catBtn_FAVORITES" class="cat-chip px-3.5 py-2 rounded-2xl whitespace-nowrap active:scale-95 transition flex items-center gap-1 ' + 
+          (isFavActive ? 'bg-rose-600 text-white shadow-xs font-black' : 'bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100') + '">' + 
+          labelFav + 
+        '</button>';
+      } else {
+        if (activeCatalogCategoryFilter === 'FAVORITES') {
+          activeCatalogCategoryFilter = 'ALL';
+        }
+      }
+
+      var defaultTranslations = {
+        BARREL: { en: '20L Barrels', zh: '20L 大桶水', orig: ['ទឹកធុង ២០L'] },
+        PACK: { en: 'Bottled Packs', zh: '瓶装/提装', orig: ['ទឹកយួរ / ដប'] },
+        GROCERY: { en: 'Food & Groceries', zh: '粮油副食', orig: ['ស្បៀង & គ្រឿងទេស'] },
+        HOUSEHOLD: { en: 'Daily Essentials', zh: '日常百货', orig: ['របស់ប្រើប្រាស់', 'របស់ប្រើប្រាស់ & អនាម័យ'] },
+        EQUIP: { en: 'Stands & Equipment', zh: '支架配件', orig: ['បរិក្ខារ & ជើងទម្រ', 'ជើងទម្រ / បរិក្ខារ'] }
+      };
+
+      DYNAMIC_STORE_CATEGORIES.forEach(function(cat) {
+        var cKey = cat.key.toUpperCase();
+        var itemCount = counts[cKey] || 0;
+
+        if (itemCount > 0) {
+          var isActive = (activeCatalogCategoryFilter === cKey);
+          var iconStr = cat.icon || '📦';
+          var rawCatName = (cat.name || '').trim();
+          var displayName = '';
+
+          if (currentLang === 'km') {
+            displayName = iconStr + ' ' + rawCatName;
+          } else if (defaultTranslations[cKey] && defaultTranslations[cKey].orig.indexOf(rawCatName) !== -1) {
+            displayName = iconStr + ' ' + (defaultTranslations[cKey][currentLang] || rawCatName);
+          } else {
+            var translatedCatName = getLocalizedText(rawCatName, currentLang);
+            var safeTransKey = rawCatName.replace(/"/g, '&quot;');
+            displayName = iconStr + ' <span data-trans-key="' + safeTransKey + '">' + translatedCatName + '</span>';
+          }
+
+          html += '<button type="button" onclick="filterCatalog(\'' + cKey + '\', this)" id="catBtn_' + cKey + '" class="cat-chip px-4 py-2 rounded-2xl whitespace-nowrap active:scale-95 transition ' + 
+            (isActive ? 'bg-emerald-700 text-white shadow-xs font-black' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50') + '">' + 
+            displayName + 
+          '</button>';
+        }
+      });
+      container.innerHTML = html;
+    }
+
+    function filterCatalog(cat, btn) {
+      activeCatalogCategoryFilter = cat;
+      renderCategoryChips();
+      renderCatalogGrid(cat);
+    }
 
     // 📋 បង្ហាញផ្ទាំងព័ត៌មានទំនិញ Pop-up (បង្ហាញតម្លៃ ៣ ជាន់ ៛, ฿, $ គ្មានវង់ក្រចក & បកប្រែអូតូ)
     function openProductDetailModal(id) {
@@ -2266,17 +2294,27 @@ function filterCatalog(cat, btn) {
       if (modalBadgeEl) modalBadgeEl.innerText = badgeText;
 
       // 💵 បង្ហាញតម្លៃ ៣ ជាន់ (៛ លើ, ฿ កណ្តាល, $ ក្រោម) ដោយគ្មានសញ្ញាវង់ក្រចក () ឡើយ
+      var hasModalDisc = (parseFloat(item.discountKhr || 0) > 0 && item.origPriceKhr > item.priceKhr);
+      var origKhrText = '៛ ' + Number(item.origPriceKhr || 0).toLocaleString();
       var khrText = '៛ ' + Number(item.priceKhr || 0).toLocaleString();
       var thbText = '฿ ' + Number(item.priceThb || 0).toLocaleString();
       var usdText = '$ ' + Number(item.priceUsd || 0).toFixed(2);
 
       var priceHtml = '<div class="space-y-0.5 text-center my-1.5">' +
-        '<div class="text-base sm:text-lg font-black text-emerald-700 leading-tight">' + khrText + '</div>' +
+        (hasModalDisc ? '<div class="text-xs font-bold text-slate-400 line-through decoration-red-500 decoration-2 leading-tight">' + origKhrText + '</div>' : '') +
+        '<div class="text-base sm:text-lg font-black ' + (hasModalDisc ? 'text-rose-600' : 'text-emerald-700') + ' leading-tight">' + khrText + '</div>' +
         '<div class="text-xs sm:text-sm font-black text-amber-700 leading-tight">' + thbText + '</div>' +
         '<div class="text-xs sm:text-sm font-black text-blue-700 leading-tight">' + usdText + '</div>' +
       '</div>';
 
-      document.getElementById('modalSvgArea').innerHTML = item.svg;
+      var modalSticker = '';
+      if (hasModalDisc) {
+        var mDiscPrefix = (currentLang === 'en') ? '🏷️ Save -' : ((currentLang === 'zh') ? '🏷️ 立减 -' : '🏷️ ចុះ -');
+       modalSticker = '<span style="z-index:20;" class="absolute top-1 left-2 z-20 px-2.5 py-1 rounded-xl bg-gradient-to-r from-rose-600 via-red-600 to-orange-500 text-white text-xs sm:text-sm font-black shadow-lg border-2 border-white -rotate-12 whitespace-nowrap pointer-events-none">' +
+          mDiscPrefix + Number(item.discountKhr).toLocaleString() + '៛' +
+        '</span>';
+      }
+      document.getElementById('modalSvgArea').innerHTML = '<div class="relative w-full h-full flex items-center justify-center">' + item.svg + modalSticker + '</div>';
       var titleEl = document.getElementById('modalTitle');
       if (titleEl) {
         titleEl.innerText = localizedName;
@@ -2504,7 +2542,7 @@ function updateCheckoutCalculation() {
   };
   var cTrans = coDict[currentLang] || coDict.km;
 
-  var html = '', waterTotal = 0, totalUnits = 0;
+  var html = '', waterTotal = 0, totalUnits = 0, totalSavingsKhr = 0;
   var blueBarrelsQty = 0;
   var whiteBarrelsQty = 0;
 
@@ -2532,6 +2570,12 @@ function updateCheckoutCalculation() {
       var prodObj = STORE_CATALOG.find(function(p) { return p.id === k; });
       var itemThumb = (prodObj && prodObj.svg) ? prodObj.svg : '<i class="fas fa-box text-slate-400"></i>';
 
+      var prodDisc = (prodObj && parseFloat(prodObj.discountKhr || 0) > 0 && prodObj.origPriceKhr > itemPriceKhr) ? (prodObj.origPriceKhr - itemPriceKhr) : 0;
+      var origSub = prodDisc > 0 ? (cartItems[k].qty * prodObj.origPriceKhr) : sub;
+      if (prodDisc > 0) {
+        totalSavingsKhr += (prodDisc * cartItems[k].qty);
+      }
+
       html += '<div class="flex items-center justify-between py-2 border-b border-slate-200 last:border-none gap-2">' +
         '<div class="flex items-center gap-2 flex-1 min-w-0 text-left">' +
           '<div class="w-10 h-10 rounded-xl bg-slate-100 border border-slate-200 p-0.5 flex items-center justify-center shrink-0 overflow-hidden">' +
@@ -2539,6 +2583,7 @@ function updateCheckoutCalculation() {
           '</div>' +
           '<div class="min-w-0 flex-1">' +
             '<b data-trans-key="' + cartItems[k].raw_name + '" class="text-slate-800 block truncate text-xs">' + displayName + '</b>' +
+            (prodDisc > 0 ? '<span class="inline-block mt-0.5 px-1.5 py-0.2 bg-rose-100 text-rose-700 text-[9px] font-black rounded border border-rose-200">🏷️ -' + Number(prodDisc).toLocaleString() + '៛</span>' : '') +
           '</div>' +
         '</div>' +
         '<div class="flex items-center gap-1.5 shrink-0">' +
@@ -2548,12 +2593,25 @@ function updateCheckoutCalculation() {
           '<button type="button" onclick="removeCheckoutItem(\'' + k + '\')" class="w-6 h-6 text-red-400 hover:text-red-600 ml-1 active:scale-90 flex items-center justify-center" title="លុប"><i class="fas fa-trash-can text-xs"></i></button>' +
         '</div>' +
         '<div class="text-right w-20 shrink-0 space-y-0.5">' +
-          '<div class="text-emerald-800 text-xs font-black whitespace-nowrap leading-tight">៛ ' + sub.toLocaleString() + '</div>' +
+          (prodDisc > 0 ? '<div class="text-[9.5px] text-slate-400 font-bold line-through decoration-red-500 leading-none">៛ ' + origSub.toLocaleString() + '</div>' : '') +
+          '<div class="' + (prodDisc > 0 ? 'text-rose-600' : 'text-emerald-800') + ' text-xs font-black whitespace-nowrap leading-tight">៛ ' + sub.toLocaleString() + '</div>' +
           '<div class="text-amber-700 text-[10px] font-bold font-mono leading-tight">฿ ' + subThb + '</div>' +
           '<div class="text-blue-700 text-[10px] font-bold font-mono leading-tight">$ ' + subUsd + '</div>' +
         '</div>' +
       '</div>';
     }
+  }
+
+  if (totalSavingsKhr > 0) {
+    var saveText = (currentLang === 'en')
+      ? ('You saved ៛ ' + totalSavingsKhr.toLocaleString() + ' from discounts!')
+      : ((currentLang === 'zh')
+        ? ('本单为您立省 ៛ ' + totalSavingsKhr.toLocaleString() + '！')
+        : ('អ្នកសន្សំបាន ៛ ' + totalSavingsKhr.toLocaleString() + ' ពីការបញ្ចុះតម្លៃ!'));
+    html += '<div class="flex justify-between items-center py-2 px-2.5 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl mt-1.5 text-[11px] font-black">' +
+      '<span>🎉 ' + saveText + '</span>' +
+      '<span class="text-rose-600">-៛ ' + totalSavingsKhr.toLocaleString() + '</span>' +
+    '</div>';
   }
 
   // 🎁 ២. គណនាទំនិញថែម Free
@@ -3487,15 +3545,7 @@ async function loadStoreSettingsFromSupabase() {
     }
 
     // ៦. កំណត់ប្រព័ន្ធ Promotion
-    var promoStatus = (sMap['Promo_Status'] || "OFF").toUpperCase();
-    var startTimeStr = sMap['Promo_Start_Time'] || '';
-    var endTimeStr = sMap['Promo_End_Time'] || '';
-    var isPromoTimeValid = true;
-
-    if (startTimeStr && new Date() < new Date(startTimeStr)) isPromoTimeValid = false;
-    if (endTimeStr && new Date() > new Date(endTimeStr)) isPromoTimeValid = false;
-
-    if (promoStatus === 'ON' && isPromoTimeValid) {
+    if (isStorePromoScheduleActive(sMap)) {
       var promoRulesArr = [];
       try { promoRulesArr = JSON.parse(sMap['Promo_Rules'] || '[]'); } catch(e) { promoRulesArr = []; }
 
@@ -3519,7 +3569,30 @@ async function loadStoreSettingsFromSupabase() {
   }
 }
 
-   // 🌟 មុខងារបង្ហាញស្លាយតាមប៊ូតុង ON/OFF (ស្លាយណា OFF គឺលាក់ចោលភ្លាម ១០០%)
+   function parseCambodiaPromoDate(dtStr) {
+  if (!dtStr || !String(dtStr).trim()) return null;
+  var s = String(dtStr).trim();
+  if (!/[Zz]|[+-]\d{2}:?\d{2}$/.test(s)) {
+    if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(s)) s += ':00';
+    s += '+07:00';
+  }
+  var d = new Date(s);
+  return isNaN(d.getTime()) ? null : d;
+}
+
+function isStorePromoScheduleActive(sMap) {
+  if (!sMap) return false;
+  var st = String(sMap['Promo_Status'] || 'OFF').toUpperCase();
+  if (st !== 'ON') return false;
+  var now = new Date();
+  var startDt = parseCambodiaPromoDate(sMap['Promo_Start_Time']);
+  var endDt = parseCambodiaPromoDate(sMap['Promo_End_Time']);
+  if (startDt && now < startDt) return false;
+  if (endDt && now > endDt) return false;
+  return true;
+}
+
+// 🌟 មុខងារបង្ហាញស្លាយតាមប៊ូតុង ON/OFF (ស្លាយណា OFF គឺលាក់ចោលភ្លាម ១០០%)
 function applyCustomSlidesFromSettings(sMap) {
   var track = document.getElementById('promoBannerTrack');
   if (!track) return;
@@ -3551,8 +3624,7 @@ function applyCustomSlidesFromSettings(sMap) {
   var html = '';
 
   // 🎁 ២. បញ្ចូលស្លាយ PROMOTION (ប្រសិនបើ Admin បើក ON ក្នុង Settings)
-  var promoStatus = (sMap['Promo_Status'] || "OFF").toUpperCase();
-  if (promoStatus === 'ON') {
+  if (isStorePromoScheduleActive(sMap)) {
     var promoText = sMap['Promo_Banner_Text'] || '🎁 កំពុងមានកម្មវិធី Promotion ពិសេស!';
     var promoImg = sMap['Promo_Banner_Img'] || '';
 
@@ -3605,13 +3677,15 @@ function applyCustomSlidesFromSettings(sMap) {
     '</div>';
   });
 
-  // ៤. ករណីគ្មានស្លាយណា ON សោះ ហើយគ្មាន Promotion បង្ហាញស្លាយលំនាំដើមតែ ១ គត់
+  // ៤. ករណីគ្មានស្លាយណា ON សោះ ហើយគ្មាន Promotion (ឬផុតម៉ោង) ➔ លាក់ផ្ទាំង Slide ទាំងមូលចោលតែម្តង!
   if (!html) {
-    html = '<div onclick="clickSlidePromo(\'ALL\', \'catBtn_ALL\')" class="min-w-full h-48 sm:h-56 relative cursor-pointer select-none overflow-hidden rounded-3xl shadow-xl bg-gradient-to-r from-emerald-950 to-teal-950 text-white flex items-center justify-between p-5">' +
-      '<div class="space-y-1.5 text-left"><span class="px-2.5 py-0.5 rounded-full bg-white/20 text-[10px] font-black">💧 KC MART (ប៉ោយប៉ែត)</span><h2 class="text-lg font-black">ទឹកពិសាបរិសុទ្ធ & ទំនិញទូទៅ</h2><p class="text-xs text-white/80">ដឹកជញ្ជូនរហ័សដល់មុខផ្ទះ ៣០-៤៥ នាទី</p></div>' +
-      '<img src="https://i.postimg.cc/zX8k8Xqj/kc-logo.png" class="max-h-36 object-contain drop-shadow-2xl">' +
-    '</div>';
+    track.innerHTML = '';
+    if (track.parentElement) track.parentElement.classList.add('hidden');
+    if (promoSliderTimer) clearInterval(promoSliderTimer);
+    return;
   }
+
+  if (track.parentElement) track.parentElement.classList.remove('hidden');
 
   // ជំនួសស្លាយចាស់ទាំងអស់ដោយស្លាយថ្មី
   track.innerHTML = html;
@@ -4575,14 +4649,16 @@ function shareViaNativeSheet() {
   </div>
   
    <script>
-    // 🧠 LOGIC គ្រប់គ្រងការដំឡើង APP (PWA ENGINE)
+    // 🧠 LOGIC គ្រប់គ្រងការដំឡើង APP (PWA ENGINE - គាំទ្រ TikTok / Telegram / iPhone / Android)
     var deferredPwaPrompt = window.__deferredPwaPrompt || null;
     var isAppInStandaloneMode = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
     var uaStr = (navigator.userAgent || navigator.vendor || window.opera || '').toLowerCase();
     var isIosDevice = /iphone|ipad|ipod/.test(uaStr);
+    var isIosChrome = isIosDevice && uaStr.includes('crios');
     var hasTgMiniAppInit = !!(window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData);
     var isInTelegramApp = uaStr.includes('telegram') || hasTgMiniAppInit;
-    var isInsideInAppBrowser = isInTelegramApp || !!window.__isMetaInApp;
+    var isOtherSocialInApp = uaStr.includes('tiktok') || uaStr.includes('bytedance') || uaStr.includes('musical_ly') || uaStr.includes('line/') || uaStr.includes('zalo');
+    var isInsideInAppBrowser = isInTelegramApp || !!window.__isMetaInApp || isOtherSocialInApp;
     var isFromInstallRedirect = (new URLSearchParams(window.location.search).get('install_app') === '1');
 
     // 📲 ១. ចុះឈ្មោះ Service Worker ភ្លាមៗដើម្បីឱ្យ Chrome បើកសិទ្ធិដំឡើង App
@@ -4612,16 +4688,18 @@ function shareViaNativeSheet() {
       window.__deferredPwaPrompt = e;
       try { localStorage.removeItem('kc_mart_installed'); } catch(err) {}
       if (!isAppInStandaloneMode) {
-        setTimeout(showPwaInstallBanner, 300);
+        setTimeout(showPwaInstallBanner, 250);
       }
     });
 
-    // 📲 ៣. មុខងារបង្ហាញបដា (បង្ហាញពេលមិនទាន់ដំឡើង រួមទាំងក្នុង Telegram & Messenger)
+    // 📲 ៣. មុខងារបង្ហាញបដា (បង្ហាញពេលមិនទាន់ដំឡើង រួមទាំងក្នុង Telegram, Messenger & TikTok)
     async function showPwaInstallBanner() {
       if (isAppInStandaloneMode) return;
       if (sessionStorage.getItem('kc_pwa_dismissed') && !(isFromInstallRedirect && !isInsideInAppBrowser)) return;
 
-      if (!isInsideInAppBrowser && !deferredPwaPrompt && 'getInstalledRelatedApps' in navigator) {
+      var activePrompt = deferredPwaPrompt || window.__deferredPwaPrompt;
+
+      if (!isInsideInAppBrowser && !activePrompt && 'getInstalledRelatedApps' in navigator) {
         try {
           var relatedApps = await navigator.getInstalledRelatedApps();
           var myManifestUrl = window.location.origin + '/manifest.json';
@@ -4637,7 +4715,7 @@ function shareViaNativeSheet() {
             localStorage.removeItem('kc_mart_installed');
           }
         } catch(err) {}
-      } else if (!isInsideInAppBrowser && !deferredPwaPrompt && !isFromInstallRedirect) {
+      } else if (!isInsideInAppBrowser && !activePrompt && !isFromInstallRedirect) {
         try {
           if (localStorage.getItem('kc_mart_installed') === '1') return;
         } catch(err) {}
@@ -4663,13 +4741,15 @@ function shareViaNativeSheet() {
         openPwaIosModal();
         return;
       }
-      if (deferredPwaPrompt) {
-        deferredPwaPrompt.prompt();
-        deferredPwaPrompt.userChoice.then(function(choice) {
+      var activePrompt = deferredPwaPrompt || window.__deferredPwaPrompt;
+      if (activePrompt) {
+        activePrompt.prompt();
+        activePrompt.userChoice.then(function(choice) {
           if (choice.outcome === 'accepted') {
             dismissPwaBanner();
           }
           deferredPwaPrompt = null;
+          window.__deferredPwaPrompt = null;
         });
       } else {
         openPwaIosModal();
@@ -4685,11 +4765,33 @@ function shareViaNativeSheet() {
     function openPwaIosModal() {
       var modal = document.getElementById('pwaIosGuideModal');
       if (!modal) return;
-      if (!isIosDevice) {
-        var iconEl = modal.querySelector('.w-12 i');
-        var titleEl = modal.querySelector('h3');
-        var subEl = modal.querySelector('p');
-        var stepsBox = modal.querySelector('.bg-slate-50');
+      var iconEl = modal.querySelector('.w-12 i');
+      var titleEl = modal.querySelector('h3');
+      var subEl = modal.querySelector('p');
+      var stepsBox = modal.querySelector('.bg-slate-50');
+
+      if (isIosDevice) {
+        if (iconEl) iconEl.className = 'fab fa-apple text-slate-900';
+        if (titleEl) titleEl.innerText = 'ដំឡើង App KC MART លើ iPhone';
+        if (subEl) subEl.innerText = isIosChrome
+          ? 'លើ iPhone Chrome សូមចុចប៊ូតុង Share នៅជ្រុងលើស្តាំ (ឬបើកក្នុង Safari)'
+          : 'ដើម្បីប្រើប្រាស់ពេញអេក្រង់ទូរស័ព្ទ គ្មានរបារ Browser';
+        if (stepsBox) {
+          stepsBox.innerHTML =
+            '<div class="flex items-center gap-2.5">' +
+              '<span class="w-6 h-6 rounded-lg bg-emerald-600 text-white flex items-center justify-center text-xs font-black shrink-0">1</span>' +
+              '<span>ចុចសញ្ញា Share <b class="text-blue-600 font-black">⬆️ (នៅបាតក្រោម Safari ឬជ្រុងលើស្តាំ)</b> <span class="text-[10px] text-slate-500 block font-medium">*បើបើកពី Telegram សូមចុចរូបត្រីវិស័យ Safari នៅក្រោមស្តាំសិន</span></span>' +
+            '</div>' +
+            '<div class="flex items-center gap-2.5">' +
+              '<span class="w-6 h-6 rounded-lg bg-emerald-600 text-white flex items-center justify-center text-xs font-black shrink-0">2</span>' +
+              '<span>រំកិលចុះក្រោម រើសយក <b class="text-slate-900">«Add to Home Screen ➕»</b></span>' +
+            '</div>' +
+            '<div class="flex items-center gap-2.5">' +
+              '<span class="w-6 h-6 rounded-lg bg-emerald-600 text-white flex items-center justify-center text-xs font-black shrink-0">3</span>' +
+              '<span>ចុចពាក្យ <b class="text-emerald-700">«Add (បន្ថែម)»</b> នៅខាងលើស្តាំ ជាការស្រេច!</span>' +
+            '</div>';
+        }
+      } else {
         if (iconEl) iconEl.className = 'fab fa-chrome text-emerald-700';
         if (titleEl) titleEl.innerText = 'ដំឡើង App KC MART លើ Android / Chrome';
         if (subEl) subEl.innerText = 'ដើម្បីប្រើប្រាស់ពេញអេក្រង់ គ្មាន Tab Browser និងគ្មានរូប Google';
@@ -4715,7 +4817,9 @@ function shareViaNativeSheet() {
     function closePwaIosModal() {
       var modal = document.getElementById('pwaIosGuideModal');
       if (modal) modal.classList.add('hidden');
-      dismissPwaBanner();
+      if (isIosDevice || deferredPwaPrompt || window.__deferredPwaPrompt) {
+        dismissPwaBanner();
+      }
     }
 
     // ៥. បង្ហាញបដាដំឡើង App (ភ្លាមៗពេលលោតមកពី Messenger/Telegram និងបង្ហាញក្នុង App ទាំងអស់)
@@ -4725,7 +4829,7 @@ function shareViaNativeSheet() {
         setTimeout(function() {
           showPwaInstallBanner();
           if (isIosDevice) openPwaIosModal();
-        }, 200);
+        }, 250);
       } else if (!sessionStorage.getItem('kc_pwa_dismissed')) {
         setTimeout(showPwaInstallBanner, 1500);
       }
@@ -4742,6 +4846,7 @@ function shareViaNativeSheet() {
       }, false);
     }
   </script>
+  
   <!-- 🔒 ចាក់សោផ្ទៃខាងក្រោយគ្រប់ Popup ទាំងអស់ក្នុង KC MART កុំឱ្យរំកិល -->
   <style>
     html.kc-modal-lock,
