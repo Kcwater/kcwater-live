@@ -1,2150 +1,834 @@
 /** ==========================================================================
- *  KC WATER POS SYSTEM - REPORTS & STATEMENTS ENGINE (pos-reports.js)
- *  (Monthly Report, Smart Customer Statement, PDF A4, Debtors & Stock Valuation)
+ *  KC WATER POS SYSTEM - ONLINE ORDERS & DELIVERY ENGINE (pos-orders.js)
+ *  (Realtime Sync with Store_Preview.html, Driver Assignment & Google Maps)
  *  ========================================================================== */
 
-var stmtDataCache = null;
-var stmtCurrentFilter = 'ALL';
-var allDebtorsCache = [];
+var lastKnownPendingOrderCount = 0;
+var ordersRealtimeChannel = null;
+var adminOnlineOrdersCache = [];
+var activeAdminOnlineTab = 'ACTIVE';
+// 🖼️ ឃ្លាំងផ្ទុករូបថតផ្ទះភ្ញៀវសុវត្ថិភាព (ការពារកុំឱ្យ Crash ពេលភ្ញៀវភ្ជាប់រូបមុខផ្ទះ)
+var safeOrderPhotoStore = {};
+function storeOrderPhoto(orderId, photoUrl, custName) {
+  if (!orderId || !photoUrl) return;
+  safeOrderPhotoStore[orderId] = {
+    url: photoUrl,
+    name: custName || 'អតិថិជន'
+  };
+}
 
+// 🛡️ មុខងារការពារសុវត្ថិភាពពីមេរោគ XSS (Sanitize HTML Input)
+function escapeHtml(str) {
+  if (!str) return '';
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+function escapeJsAttr(str) {
+  if (!str) return '';
+  return String(str)
+    .replace(/\\/g, '\\\\')
+    .replace(/'/g, "\\'")
+    .replace(/\r?\n/g, ' ')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
 // ==========================================
-// 📊 ១. របាយការណ៍ប្រចាំខែ & កាតគ្រី (មានដើមទុនទឹកយួរ & ការលក់តាមអ្នកលក់)
+// 🔔 ១. សំឡេងរោទ៍ & ឆែកមើលការកុម្ម៉ង់ ONLINE ថ្មី
 // ==========================================
-function renderMonthlyRepModule() {
-  var area = document.getElementById('contentArea');
-  if (!area) return;
-
- var today = (typeof getCambodiaToday === 'function') ? getCambodiaToday() : new Date().toISOString().split('T')[0];
-  var firstDay = today.substring(0, 7) + '-01';
-  
-  // 🖥️ ប្រើ w-full max-w-[1600px] ដើម្បីឱ្យពេញអេក្រង់កុំព្យូទ័រស្មើស្អាត
-  area.innerHTML = '<div class="w-full max-w-[1600px] mx-auto space-y-3.5 px-1 sm:px-2">' +
-    // របារប្តូរផ្ទាំង ៣ (របាយការណ៍សរុប vs កាតគ្រីម៉ូយ vs ប្រវត្តិលក់តាមថ្ងៃ)
-    '<div class="no-print flex flex-wrap bg-white p-1 rounded-2xl border shadow-xs gap-1.5 text-xs font-bold">' +
-      '<button id="tabBtnCompany" onclick="switchRepTab(\'company\')" class="flex-1 py-2 sm:py-2.5 px-2 rounded-xl transition-all bg-green-700 text-white shadow-md flex items-center justify-center gap-1.5 whitespace-nowrap">' +
-        '<i class="fas fa-chart-line"></i> របាយការណ៍អាជីវកម្មសរុប' +
-      '</button>' +
-      '<button id="tabBtnCustomer" onclick="switchRepTab(\'customer\')" class="flex-1 py-2 sm:py-2.5 px-2 rounded-xl transition-all bg-slate-100 text-slate-600 hover:bg-slate-200 flex items-center justify-center gap-1.5 whitespace-nowrap">' +
-        '<i class="fas fa-user-tag"></i> កាតគ្រីអតិថិជន & Walk-in' +
-      '</button>' +
-      '<button id="tabBtnDailyLog" onclick="switchRepTab(\'daily_log\')" class="flex-1 py-2 sm:py-2.5 px-2 rounded-xl transition-all bg-slate-100 text-slate-600 hover:bg-slate-200 flex items-center justify-center gap-1.5 whitespace-nowrap">' +
-        '<i class="fas fa-clock-rotate-left"></i> ប្រវត្តិលក់តាមថ្ងៃ (កែ/លុប)' +
-      '</button>' +
-    '</div>' +
-
-    // 🏢 កាតរបាយការណ៍រោងចក្រសរុប
-    '<div id="secCompanyRep" class="space-y-3.5">' +
-      '<div class="card border-t-4 border-green-700 shadow-xl p-4 sm:p-5 mb-0 bg-white">' +
-        '<h3 class="font-extrabold text-green-900 text-xs sm:text-base mb-2.5 flex items-center gap-1.5">' +
-          '<i class="fas fa-building text-green-600"></i>របាយការណ៍សរុបទូទាំងសហគ្រាស KC WATER' +
-        '</h3>' +
-        '<div class="grid grid-cols-2 gap-2 sm:gap-3 mb-2.5">' +
-          '<div><label class="text-[9.5px] font-bold text-gray-500 uppercase block mb-0.5">ចាប់ពីថ្ងៃ</label><input type="date" id="compStartDate" value="' + firstDay + '" class="font-bold border p-2 rounded-xl w-full text-xs outline-none focus:border-green-600"></div>' +
-          '<div><label class="text-[9.5px] font-bold text-gray-500 uppercase block mb-0.5">ដល់ថ្ងៃ</label><input type="date" id="compEndDate" value="' + today + '" class="font-bold border p-2 rounded-xl w-full text-xs outline-none focus:border-green-600"></div>' +
-        '</div>' +
-        '<button onclick="fetchCompanySummaryFromSupabase()" class="btn-green shadow-lg flex items-center justify-center gap-1.5 py-2.5 text-xs sm:text-sm font-bold">' +
-          '<i class="fas fa-filter"></i> គណនារបាយការណ៍អាជីវកម្ម' +
-        '</button>' +
-      '</div>' +
-
-      '<div class="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3" id="compCardsArea">' +
-        '<div class="dash-card border-l-4 border-blue-600 p-3.5 bg-white rounded-2xl">' +
-          '<div class="text-gray-500 text-[10px] sm:text-xs font-bold uppercase truncate">ចំណូលលក់សរុប</div>' +
-          '<div id="compSalesTotal" class="mt-1 text-base sm:text-lg font-black text-blue-900">0 ៛</div>' +
-        '</div>' +
-        '<div class="dash-card border-l-4 border-amber-500 p-3.5 bg-white rounded-2xl">' +
-          '<div class="text-gray-500 text-[10px] sm:text-xs font-bold uppercase truncate">ដើមទុនទំនិញ/ទឹកយួរ</div>' +
-          '<div id="compCogsTotal" class="mt-1 text-base sm:text-lg font-black text-amber-800">0 ៛</div>' +
-        '</div>' +
-        '<div class="dash-card border-l-4 border-green-600 p-3.5 bg-white rounded-2xl">' +
-          '<div class="text-gray-500 text-[10px] sm:text-xs font-bold uppercase truncate">សាច់ប្រាក់ប្រមូលបាន</div>' +
-          '<div id="compCashTotal" class="mt-1 text-base sm:text-lg font-black text-green-900">0 ៛</div>' +
-        '</div>' +
-        '<div class="dash-card border-l-4 border-red-500 p-3.5 bg-white rounded-2xl">' +
-          '<div class="text-gray-500 text-[10px] sm:text-xs font-bold uppercase truncate">បំណុលជំពាក់ថ្មី</div>' +
-          '<div id="compDebtTotal" class="mt-1 text-base sm:text-lg font-black text-red-700">0 ៛</div>' +
-        '</div>' +
-      '</div>' +
-
-      '<div class="card border-t-4 border-blue-600 shadow-lg p-4 sm:p-5 mb-0 bg-white">' +
-        '<h4 class="font-bold text-gray-800 text-xs sm:text-sm mb-2.5 flex items-center gap-1.5">' +
-          '<i class="fas fa-boxes-stacked text-blue-600"></i>បរិមាណលក់, ដើមទុនទឹកយួរ/ទំនិញ & ចំណូល' +
-        '</h4>' +
-        '<div class="overflow-x-auto max-h-80 overflow-y-auto rounded-xl border border-gray-200">' +
-          '<table class="w-full text-left text-xs border-collapse">' +
-            '<thead class="sticky top-0 bg-gray-100 text-gray-700 font-bold border-b z-10 shadow-xs">' +
-              '<tr>' +
-                '<th class="p-2.5 sm:p-3">មុខទំនិញ</th>' +
-                '<th class="p-2.5 sm:p-3 text-center w-24">ចំនួនលក់</th>' +
-                '<th class="p-2.5 sm:p-3 text-right w-32">ដើមទុនសរុប (COGS)</th>' +
-                '<th class="p-2.5 sm:p-3 text-right w-32">ចំណូលលក់សរុប</th>' +
-                '<th class="p-2.5 sm:p-3 text-right w-32">ប្រាក់ចំណេញ</th>' +
-              '</tr>' +
-            '</thead>' +
-            '<tbody id="compQtyTableBody"></tbody>' +
-          '</table>' +
-        '</div>' +
-      '</div>' +
-
-      '<div class="card border-t-4 border-emerald-600 shadow-lg p-4 sm:p-5 mb-0 bg-white">' +
-        '<h4 class="font-bold text-gray-800 text-xs sm:text-sm mb-2.5 flex items-center gap-1.5">' +
-          '<i class="fas fa-user-check text-emerald-600"></i>ការលក់សរុបតាមអ្នកលក់នៅកន្លែង / បុគ្គលិក (Sales by Cashier / Seller)' +
-        '</h4>' +
-        '<div class="overflow-x-auto max-h-64 overflow-y-auto rounded-xl border border-gray-200">' +
-          '<table class="w-full text-left text-xs border-collapse">' +
-            '<thead class="sticky top-0 bg-gray-100 text-gray-700 font-bold border-b z-10 shadow-xs">' +
-              '<tr>' +
-                '<th class="p-2.5 sm:p-3">ឈ្មោះអ្នកលក់ / អ្នកកត់ត្រា</th>' +
-                '<th class="p-2.5 sm:p-3 text-center w-28">ចំនួនលើក</th>' +
-                '<th class="p-2.5 sm:p-3 text-right w-32">លុយសុទ្ធ (Cash)</th>' +
-                '<th class="p-2.5 sm:p-3 text-right w-32">ស្កេន (ABA)</th>' +
-                '<th class="p-2.5 sm:p-3 text-right w-36">លក់បានសរុប</th>' +
-              '</tr>' +
-            '</thead>' +
-            '<tbody id="compSellerTableBody"></tbody>' +
-          '</table>' +
-        '</div>' +
-      '</div>' +
-    '</div>' +
-
-    // 👤 កាតកាតគ្រីអតិថិជន & Walk-in
-    '<div id="secCustomerRep" class="space-y-3.5 hidden">' +
-      '<div class="no-print card border-t-4 border-green-700 shadow-xl p-4 sm:p-5 mb-0 bg-white">' +
-        '<h3 class="font-extrabold text-green-900 text-xs sm:text-base mb-2.5 flex items-center gap-1.5">' +
-          '<i class="fas fa-file-invoice text-green-600"></i>ស្វែងរកកាតគ្រីអតិថិជន & ការលក់នៅកន្លែង (Walk-in)' +
-        '</h3>' +
-        '<div class="space-y-2.5">' +
-          '<div>' +
-            '<label class="text-[9.5px] font-bold text-gray-600 uppercase block mb-0.5">ជ្រើសរើសឈ្មោះអតិថិជន ឬ លក់នៅកន្លែង</label>' +
-            '<select id="custSelectDropdown" onchange="document.getElementById(\'custSearchInp\').value=this.value" class="font-bold text-blue-900 text-xs sm:text-sm border-2 border-blue-200 rounded-xl p-2 w-full bg-white outline-none focus:border-blue-500"></select>' +
-          '</div>' +
-          '<input type="text" id="custSearchInp" oninput="filterStatementCustomerDropdown(this.value)" onkeydown="if(event.key===\'Enter\'){event.preventDefault();fetchFullStatementFromSupabase();}" placeholder="🔍 ឬវាយឈ្មោះម៉ូយ ឬវាយ Walk-in..." class="font-bold border p-2 rounded-xl w-full text-xs outline-none focus:border-green-600">' +
-          '<div class="grid grid-cols-2 gap-2">' +
-            '<div><label class="text-[9.5px] font-bold text-gray-500 uppercase block mb-0.5">ចាប់ពីថ្ងៃ</label><input type="date" id="custStartDate" value="' + firstDay + '" class="font-bold border p-2 rounded-xl w-full text-xs outline-none"></div>' +
-            '<div><label class="text-[9.5px] font-bold text-gray-500 uppercase block mb-0.5">ដល់ថ្ងៃ</label><input type="date" id="custEndDate" value="' + today + '" class="font-bold border p-2 rounded-xl w-full text-xs outline-none"></div>' +
-          '</div>' +
-          '<button onclick="fetchFullStatementFromSupabase()" class="btn-green shadow-lg flex items-center justify-center gap-1.5 py-2.5 text-xs sm:text-sm font-bold">' +
-            '<i class="fas fa-file-invoice"></i> បង្ហាញកាតគ្រី / វិក្កយបត្រលក់' +
-          '</button>' +
-        '</div>' +
-      '</div>' +
-      '<div id="statementReportContainer"></div>' +
-    '</div>' +
-
-    // 📋 កាតទី ៣៖ ប្រវត្តិលក់តាមថ្ងៃ (ស្វែងរក & កែ/លុប ថ្ងៃនេះ / ម្សិលមិញ / ថ្ងៃមុនៗ)
-    '<div id="secDailyLogRep" class="space-y-3.5 hidden">' +
-      '<div class="card border-t-4 border-blue-700 shadow-xl p-4 sm:p-5 mb-0 bg-white space-y-3">' +
-        '<div class="flex flex-wrap justify-between items-center gap-2">' +
-          '<div>' +
-            '<h3 class="font-extrabold text-blue-950 text-xs sm:text-base flex items-center gap-1.5">' +
-              '<i class="fas fa-clock-rotate-left text-blue-600"></i>ប្រវត្តិលក់ និងដកទំនិញតាមថ្ងៃ (ស្វែងរក & កែ/លុប)' +
-            '</h3>' +
-            '<p class="text-[10.5px] text-gray-500 font-bold mt-0.5">រើសថ្ងៃម្សិលមិញ ឬថ្ងៃណាមួយដើម្បីពិនិត្យ កែប្រែ ឬបោះបង់ការលក់ខុស</p>' +
-          '</div>' +
-          '<span id="repDailyCountBadge" class="bg-blue-100 text-blue-800 text-[10px] sm:text-xs px-2.5 py-0.5 rounded-full font-black">0 លើក</span>' +
-        '</div>' +
-
-        '<div class="grid grid-cols-1 sm:grid-cols-12 gap-2">' +
-          '<div class="sm:col-span-5 flex items-center gap-1.5">' +
-            '<input type="date" id="repDailyDate" value="' + today + '" onchange="loadRepDailyLogFromSupabase()" class="flex-1 font-bold border-2 border-blue-200 focus:border-blue-600 p-2 rounded-xl text-xs bg-blue-50/30 outline-none">' +
-            '<button type="button" onclick="setRepDailyDateQuick(\'YESTERDAY\')" class="px-2.5 py-2 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 rounded-xl text-xs font-bold active:scale-95 transition whitespace-nowrap">ម្សិលមិញ</button>' +
-            '<button type="button" onclick="setRepDailyDateQuick(\'TODAY\')" class="px-2.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 rounded-xl text-xs font-bold active:scale-95 transition whitespace-nowrap">ថ្ងៃនេះ</button>' +
-          '</div>' +
-          '<div class="sm:col-span-3">' +
-            '<select id="repDailyTypeFilter" onchange="renderRepDailyLogTable()" class="w-full font-bold border p-2 rounded-xl text-xs bg-white outline-none focus:border-blue-600">' +
-              '<option value="ALL">ទាំងអស់ (All)</option>' +
-              '<option value="WALKIN">🛒 លក់នៅកន្លែង (Walk-in)</option>' +
-              '<option value="CUSTOMERS">🚚 ម៉ូយប្រចាំ (Customers)</option>' +
-              '<option value="PAID">✅ តែបង់រួច (Paid)</option>' +
-              '<option value="UNPAID">⚠️ តែជំពាក់ (Unpaid)</option>' +
-            '</select>' +
-          '</div>' +
-          '<div class="sm:col-span-4 relative">' +
-            '<input type="text" id="repDailySearchInp" oninput="renderRepDailyLogTable()" placeholder="🔍 ស្វែងរកឈ្មោះ ទំនិញ ឬអ្នកលក់..." class="w-full border p-2 pl-8 rounded-xl font-bold text-xs outline-none focus:border-blue-600 bg-slate-50 focus:bg-white">' +
-            '<i class="fas fa-search absolute left-2.5 top-2.5 text-gray-400 text-xs pointer-events-none"></i>' +
-          '</div>' +
-        '</div>' +
-
-        '<div id="repDailySummaryBar" class="grid grid-cols-3 gap-2 text-center text-xs bg-slate-50 p-2.5 rounded-2xl border border-slate-200">' +
-          '<div><span class="text-[10px] text-slate-500 font-bold block">សរុបលក់ថ្ងៃនេះ</span><b id="repDailySumTotal" class="text-blue-900 font-black">0 ៛</b></div>' +
-          '<div><span class="text-[10px] text-emerald-700 font-bold block">បង់រួច (Cash/ABA)</span><b id="repDailySumPaid" class="text-emerald-700 font-black">0 ៛</b></div>' +
-          '<div><span class="text-[10px] text-orange-700 font-bold block">ជំពាក់ (Unpaid)</span><b id="repDailySumUnpaid" class="text-orange-700 font-black">0 ៛</b></div>' +
-        '</div>' +
-
-        '<div class="overflow-x-auto max-h-[450px] overflow-y-auto rounded-xl border border-gray-200 shadow-inner">' +
-          '<table class="w-full text-left text-xs border-collapse">' +
-            '<thead class="sticky top-0 bg-gray-100 text-gray-700 font-bold border-b z-10 shadow-xs">' +
-              '<tr>' +
-                '<th class="p-2 text-center w-14">ម៉ោង</th>' +
-                '<th class="p-2">អតិថិជន / អ្នកលក់</th>' +
-                '<th class="p-2">មុខទំនិញ</th>' +
-                '<th class="p-2 text-center">ចំនួន</th>' +
-                '<th class="p-2 text-right">សរុប</th>' +
-                '<th class="p-2 text-center">ស្ថានភាព</th>' +
-                '<th class="p-2 text-center w-20">កែ/លុប</th>' +
-              '</tr>' +
-            '</thead>' +
-            '<tbody id="repDailyLogTbody"><tr><td colspan="7" class="p-4 text-center text-gray-400 italic">កំពុងទាញទិន្នន័យ...</td></tr></tbody>' +
-          '</table>' +
-        '</div>' +
-      '</div>' +
-    '</div>' +
-  '</div>';
-
-  populateCustSelectDropdown();
-  fetchCompanySummaryFromSupabase();
+function playOrderChime() {
+  try {
+    var AudioContext = window.AudioContext || window.webkitAudioContext;
+    if (AudioContext) {
+      var ctx = new AudioContext();
+      var osc = ctx.createOscillator();
+      var gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(523.25, ctx.currentTime); // សំឡេង ដូ
+      osc.frequency.setValueAtTime(659.25, ctx.currentTime + 0.15); // សំឡេង មី
+      osc.frequency.setValueAtTime(783.99, ctx.currentTime + 0.3); // សំឡេង សូល
+      gain.gain.setValueAtTime(0.25, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.8);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.8);
+    }
+  } catch(e) {}
 }
 
-function switchRepTab(tab) {
-  var secComp = document.getElementById('secCompanyRep');
-  var secCust = document.getElementById('secCustomerRep');
-  var secDaily = document.getElementById('secDailyLogRep');
-  var btnComp = document.getElementById('tabBtnCompany');
-  var btnCust = document.getElementById('tabBtnCustomer');
-  var btnDaily = document.getElementById('tabBtnDailyLog');
+async function checkPendingOnlineOrdersBadge() {
+  var btn = document.getElementById('navOnlineOrdersBtn');
+  var badge = document.getElementById('navOnlineOrdersCount');
+  if (!btn || !badge) return;
 
-  var inactiveCls = 'flex-1 py-2 sm:py-2.5 px-2 rounded-xl font-bold text-xs transition-all bg-slate-100 text-slate-600 hover:bg-slate-200 flex items-center justify-center gap-1.5 whitespace-nowrap';
-  var activeGreenCls = 'flex-1 py-2 sm:py-2.5 px-2 rounded-xl font-bold text-xs transition-all bg-green-700 text-white shadow-md flex items-center justify-center gap-1.5 whitespace-nowrap';
-  var activeBlueCls = 'flex-1 py-2 sm:py-2.5 px-2 rounded-xl font-bold text-xs transition-all bg-blue-700 text-white shadow-md flex items-center justify-center gap-1.5 whitespace-nowrap';
-
-  if (secComp) secComp.classList.add('hidden');
-  if (secCust) secCust.classList.add('hidden');
-  if (secDaily) secDaily.classList.add('hidden');
-  if (btnComp) btnComp.className = inactiveCls;
-  if (btnCust) btnCust.className = inactiveCls;
-  if (btnDaily) btnDaily.className = inactiveCls;
-
-  if (tab === 'company') {
-    if (secComp) secComp.classList.remove('hidden');
-    if (btnComp) btnComp.className = activeGreenCls;
-  } else if (tab === 'customer') {
-    if (secCust) secCust.classList.remove('hidden');
-    if (btnCust) btnCust.className = activeGreenCls;
-  } else if (tab === 'daily_log') {
-    if (secDaily) secDaily.classList.remove('hidden');
-    if (btnDaily) btnDaily.className = activeBlueCls;
-    loadRepDailyLogFromSupabase();
+  // 👑 បង្ហាញ និងបន្លឺសំឡេងរោទ៍សម្រាប់តែ Admin ម្នាក់គត់ (លាក់ពី Seller/Driver ទាំងអស់)
+  var isAdmin = (currentUser && currentUser.role === 'Admin');
+  if (!isAdmin) {
+    btn.classList.add('hidden');
+    btn.style.setProperty('display', 'none', 'important');
+    return;
   }
-}
-
-var repDailyLogCache = [];
-
-function setRepDailyDateQuick(mode) {
-  var inp = document.getElementById('repDailyDate');
-  if (!inp) return;
-  var todayStr = (typeof getCambodiaToday === 'function') ? getCambodiaToday() : new Date().toISOString().split('T')[0];
-  if (mode === 'YESTERDAY') {
-    var d = new Date(todayStr + 'T12:00:00+07:00');
-    d.setDate(d.getDate() - 1);
-    inp.value = (typeof toCambodiaDateStr === 'function')
-      ? toCambodiaDateStr(d)
-      : d.toLocaleDateString('en-CA', { timeZone: 'Asia/Phnom_Penh' });
-  } else {
-    inp.value = todayStr;
-  }
-  loadRepDailyLogFromSupabase();
-}
-
-async function loadRepDailyLogFromSupabase() {
-  var tbody = document.getElementById('repDailyLogTbody');
-  var dateInp = document.getElementById('repDailyDate');
-  if (!tbody || !dateInp) return;
-
-  var selectedDate = dateInp.value || ((typeof getCambodiaToday === 'function') ? getCambodiaToday() : new Date().toISOString().split('T')[0]);
-  tbody.innerHTML = '<tr><td colspan="7" class="p-4 text-center text-gray-400 italic"><i class="fas fa-spinner fa-spin mr-1 text-blue-600"></i> កំពុងទាញទិន្នន័យថ្ងៃ ' + selectedDate + '...</td></tr>';
 
   try {
-    var startIso = selectedDate + 'T00:00:00+07:00';
-    var endIso = selectedDate + 'T23:59:59.999+07:00';
-
-    const { data, error } = await supabaseClient
-      .from('transactions')
-      .select('*')
-      .gte('created_at', startIso)
-      .lte('created_at', endIso)
-      .order('created_at', { ascending: false });
+    const { count, error } = await supabaseClient
+      .from('orders')
+      .select('*', { count: 'exact', head: true })
+      .eq('status', 'Pending');
 
     if (error) throw error;
-    repDailyLogCache = data || [];
-    renderRepDailyLogTable();
-  } catch(err) {
-    tbody.innerHTML = '<tr><td colspan="7" class="p-4 text-center text-red-500 font-bold">កំហុស៖ ' + err.message + '</td></tr>';
-  }
+    var c = count || 0;
+
+    btn.classList.remove('hidden');
+    btn.style.setProperty('display', 'inline-flex', 'important');
+
+    badge.innerText = c;
+    if (c > 0) {
+      badge.className = "w-5 h-5 rounded-full bg-red-600 text-white text-[10px] flex items-center justify-center font-black animate-pulse shadow-xs";
+    } else {
+      badge.className = "w-5 h-5 rounded-full bg-slate-400 text-white text-[10px] flex items-center justify-center font-bold";
+    }
+
+    if (c > lastKnownPendingOrderCount && lastKnownPendingOrderCount !== 0) {
+      playOrderChime();
+      showToast("🔔 [ដំណឹងថ្មី] មានការកុម្ម៉ង់ទឹក Online ថ្មីចូលមកដល់!", "info");
+      if (typeof confetti === 'function') confetti({ particleCount: 50, spread: 60 });
+    }
+    lastKnownPendingOrderCount = c;
+  } catch(e) {}
 }
 
-function renderRepDailyLogTable() {
-  var tbody = document.getElementById('repDailyLogTbody');
-  var badge = document.getElementById('repDailyCountBadge');
-  var typeSel = document.getElementById('repDailyTypeFilter');
-  var searchInp = document.getElementById('repDailySearchInp');
-  if (!tbody) return;
+// ⚡ REALTIME LISTENER ពេញលេញ (កណ្តឹង 🔔 & បេសកកម្មលោតភ្លាមក្នុង ០.១ វិនាទី - គ្មានការភ្ជាប់ស្ទួន)
+function initOrdersRealtimeListener() {
+  if (!supabaseClient) return;
 
-  var fType = typeSel ? typeSel.value : 'ALL';
-  var q = searchInp ? searchInp.value.toLowerCase().trim() : '';
-
-  var filtered = (repDailyLogCache || []).filter(function(r) {
-    if (fType === 'WALKIN' && r.customer_name !== 'Walk-in') return false;
-    if (fType === 'CUSTOMERS' && r.customer_name === 'Walk-in') return false;
-    if (fType === 'PAID' && r.status !== 'Paid') return false;
-    if (fType === 'UNPAID' && r.status !== 'Unpaid') return false;
-
-    if (q) {
-      var matchCust = String(r.customer_name || '').toLowerCase().indexOf(q) !== -1;
-      var matchProd = String(r.product_name || '').toLowerCase().indexOf(q) !== -1;
-      var matchRec = String(r.recorded_by || '').toLowerCase().indexOf(q) !== -1;
-      if (!matchCust && !matchProd && !matchRec) return false;
-    }
-    return true;
-  });
-
-  if (badge) badge.innerText = filtered.length + ' លើក';
-
-  var sumTotal = 0, sumPaid = 0, sumUnpaid = 0;
-  filtered.forEach(function(r) {
-    var tot = parseFloat(r.total || 0);
-    sumTotal += tot;
-    if (r.status === 'Paid') sumPaid += parseFloat(r.paid_khr || tot);
-    else sumUnpaid += tot;
-  });
-
-  if (document.getElementById('repDailySumTotal')) document.getElementById('repDailySumTotal').innerText = '៛ ' + sumTotal.toLocaleString();
-  if (document.getElementById('repDailySumPaid')) document.getElementById('repDailySumPaid').innerText = '៛ ' + sumPaid.toLocaleString();
-  if (document.getElementById('repDailySumUnpaid')) document.getElementById('repDailySumUnpaid').innerText = '៛ ' + sumUnpaid.toLocaleString();
-
-  if (!window.__dashRecentRowsMap) window.__dashRecentRowsMap = {};
-
-  if (filtered.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="7" class="p-6 text-center text-gray-400 italic">គ្មានទិន្នន័យត្រូវតាមការស្វែងរកឡើយ</td></tr>';
+  // 🛡️ បើ Channel នេះកំពុងភ្ជាប់ដំណើរការរួចហើយ មិនបាច់ភ្ជាប់ម្តងទៀតឡើយ (ការពារកុំឱ្យស៊ី Memory)
+  if (ordersRealtimeChannel && ordersRealtimeChannel.state === 'joined') {
     return;
   }
 
-  var isAdmin = (currentUser && currentUser.role === 'Admin');
-  var html = '';
-
-  filtered.forEach(function(r) {
-    window.__dashRecentRowsMap[r.id] = r;
-    var timeStr = new Date(r.created_at).toLocaleTimeString('km-KH', {
-      timeZone: 'Asia/Phnom_Penh',
-      hour: '2-digit',
-      minute: '2-digit'
-    });
-
-    var safeCust = (typeof escapeHtml === 'function') ? escapeHtml(r.customer_name || '') : (r.customer_name || '');
-    var safeProd = (typeof escapeHtml === 'function') ? escapeHtml(r.product_name || '') : (r.product_name || '');
-    var safeRec = (typeof escapeHtml === 'function') ? escapeHtml(r.recorded_by || '') : (r.recorded_by || '');
-    var recNote = safeRec ? '<br><span class="text-[9px] text-slate-400 font-normal">កត់ដោយ៖ ' + safeRec + '</span>' : '';
-
-    var isSettledDebt = (r.status === 'Paid' && r.payment_method === 'Debt');
-    var actionHtml = isAdmin ? (
-      isSettledDebt
-        ? '<span class="text-[9px] text-slate-400 italic" title="បានទូទាត់ក្នុង Settlement រួច">ទូទាត់រួច</span>'
-        : '<div class="flex items-center justify-center gap-1">' +
-            '<button type="button" onclick="openEditDashboardTxModal(' + Number(r.id) + ')" class="p-1.5 bg-blue-50 hover:bg-blue-100 text-blue-600 border border-blue-200 rounded-lg text-xs active:scale-90 transition" title="កែប្រែការលក់នេះ"><i class="fas fa-pen-to-square"></i></button>' +
-            '<button type="button" onclick="voidTransaction(' + Number(r.id) + ')" class="p-1.5 bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 rounded-lg text-xs active:scale-90 transition" title="បោះបង់ការលក់នេះ"><i class="fas fa-trash-can"></i></button>' +
-          '</div>'
-    ) : '-';
-
-    var payBadgeNote = (r.status === 'Paid' && r.payment_method === 'ABA') ? ' (ABA)' : '';
-
-    html += '<tr class="border-b hover:bg-gray-50">' +
-      '<td class="p-2 text-center text-gray-500 whitespace-nowrap text-[10px]">' + timeStr + '</td>' +
-      '<td class="p-2 font-bold text-gray-800">' + safeCust + recNote + '</td>' +
-      '<td class="p-2">' + safeProd + '</td>' +
-      '<td class="p-2 text-center font-bold text-blue-700">' + r.qty + '</td>' +
-      '<td class="p-2 text-right font-black text-green-700 whitespace-nowrap">៛ ' + Number(r.total).toLocaleString() + '</td>' +
-      '<td class="p-2 text-center whitespace-nowrap">' +
-        '<span class="px-2.5 py-0.5 rounded-full text-[9.5px] font-bold ' + (r.status === 'Paid' ? 'bg-green-100 text-green-800' : 'bg-orange-100 text-orange-800 border border-orange-200') + '">' + (r.status === 'Paid' ? ('បង់រួច' + payBadgeNote) : 'ជំពាក់') + '</span>' +
-      '</td>' +
-      '<td class="p-2 text-center whitespace-nowrap">' + actionHtml + '</td>' +
-    '</tr>';
-  });
-
-  tbody.innerHTML = html;
-}
-
-// 👥 បង្ហាញបញ្ជីឈ្មោះម៉ូយ & បើកជម្រើសលក់នៅកន្លែង (Walk-in)
-function populateCustSelectDropdown(filterKeyword) {
-  var sel = document.getElementById('custSelectDropdown');
-  if (!sel) return;
-
-  var q = String(filterKeyword || '').toLowerCase().trim();
-  var prevVal = sel.value;
-
-  var html = '<option value="">-- រើសឈ្មោះម៉ូយ --</option>';
-  if (!q || 'walk-in'.indexOf(q) !== -1 || 'walk in'.indexOf(q) !== -1 || 'លក់នៅកន្លែង'.indexOf(q) !== -1) {
-    html += '<option value="Walk-in">🛒 -- លក់នៅកន្លែងទាំងអស់ (Walk-in) --</option>';
-  }
-
-  var matchedValues = [];
-  (allCustomers || []).forEach(function(c) {
-    var cName = String(c.full_name || '').trim();
-    if (!cName || c.role === 'Admin' || c.role === 'Seller' || c.role === 'Cashier' || c.type === 'CompanyDriver' || cName === 'Walk-in') return;
-    if (q && cName.toLowerCase().indexOf(q) === -1) return;
-
-    var safeVal = cName.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-    var typeTag = (c.type === 'Monthly') ? ' (ប្រចាំខែ)' : ((c.role === 'Driver' || c.type === 'Driver') && c.linked_boss ? (' (កូនចៅ: ' + c.linked_boss + ')') : '');
-    html += '<option value="' + safeVal + '">' + safeVal + typeTag + '</option>';
-    matchedValues.push(cName);
-  });
-
-  sel.innerHTML = html;
-
-  if (q && matchedValues.length === 1) {
-    sel.value = matchedValues[0];
-  } else if (prevVal) {
-    sel.value = prevVal;
-  }
-}
-
-function filterStatementCustomerDropdown(keyword) {
-  populateCustSelectDropdown(keyword);
-}
-
-// ==========================================
-// 🏢 គណនារបាយការណ៍អាជីវកម្មសរុប (គណនាដើមទុនទំនិញ COGS & ចំណូលតាមអ្នកលក់)
-// ==========================================
-async function fetchCompanySummaryFromSupabase() {
-  var sd = document.getElementById('compStartDate').value;
-  var ed = document.getElementById('compEndDate').value;
-  if (!sd || !ed) return;
-
   try {
-    var startIso = sd + 'T00:00:00+07:00';
-    var endIso = ed + 'T23:59:59.999+07:00';
-
-    if (!allProducts || allProducts.length === 0) {
-      const { data: pList } = await supabaseClient.from('products').select('*');
-      if (pList) allProducts = pList;
+    if (ordersRealtimeChannel) {
+      supabaseClient.removeChannel(ordersRealtimeChannel);
+      ordersRealtimeChannel = null;
     }
 
-    var rateUSD = (typeof exchangeRateUSD !== 'undefined') ? exchangeRateUSD : 4100;
-    var rateTHB = (typeof exchangeRateTHB !== 'undefined') ? exchangeRateTHB : 115;
+    ordersRealtimeChannel = supabaseClient
+      .channel('public:realtime_hub_channel')
+      // ១. ស្ទាក់ចាប់ការកុម្ម៉ង់ Online ថ្មីៗ (orders) ➔ លោតកណ្តឹងភ្លាម
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'orders' }, function(payload) {
+        if (typeof checkPendingOnlineOrdersBadge === 'function') checkPendingOnlineOrdersBadge();
+        if (typeof updateNotificationCenterBadge === 'function') updateNotificationCenterBadge();
 
-    // ១. ទាញប្រតិបត្តិការលក់ (Transactions) ក្នុងចន្លោះម៉ោងកម្ពុជា
-    const { data: trans } = await supabaseClient
-      .from('transactions')
-      .select('*')
-      .gte('created_at', startIso)
-      .lte('created_at', endIso);
-
-    // ២. ទាញសាច់ប្រាក់សងបំណុល (Settlements) ក្នុងចន្លោះម៉ោងកម្ពុជា
-    const { data: settles } = await supabaseClient
-      .from('settlements')
-      .select('*')
-      .gte('settled_at', startIso)
-      .lte('settled_at', endIso);
-
-    var salesTotal = 0, cashTotal = 0, debtTotal = 0, totalCogs = 0;
-    var prodSummaryMap = {};
-    var sellerSummaryMap = {};
-
-    if (trans) {
-      trans.forEach(function(t) {
-        var tot = parseFloat(t.total || 0);
-        var paid = parseFloat(t.paid_khr || 0);
-        var qty = parseFloat(t.qty || 0);
-        var pName = (t.product_name || '').trim();
-
-        salesTotal += tot;
-        cashTotal += paid;
-        if (t.status === 'Unpaid') debtTotal += tot;
-
-        // 📦 គណនាថ្លៃដើមទំនិញ (COGS) ពិសេសទឹកយួរ & គ្រឿងទេស
-        var cleanCostName = pName
-          .replace(/🎁\s*\[Free\]/gi, '')
-          .replace(/\[Free\]/gi, '')
-          .replace(/\[កាដូថែម Free\]/gi, '')
-          .replace(/🛢️/gi, '')
-          .trim()
-          .toLowerCase();
-        var pObj = allProducts.find(function(p) {
-          return String(p.name || '').trim().toLowerCase() === cleanCostName;
-        });
-        var itemCostKhr = 0;
-        if (pObj && pObj.type === 'ទិញគេ' && parseFloat(pObj.cost || 0) > 0) {
-          itemCostKhr = parseFloat(pObj.cost);
-          if (pObj.currency === 'USD') itemCostKhr = itemCostKhr * rateUSD;
-          else if (pObj.currency === 'THB') itemCostKhr = itemCostKhr * rateTHB;
-        }
-
-        var lineCogs = itemCostKhr * qty;
-        totalCogs += lineCogs;
-
-        // សង្ខេបតាមមុខទំនិញ
-        if (pName) {
-          if (!prodSummaryMap[pName]) {
-            prodSummaryMap[pName] = { 
-              qty: 0, 
-              cogs: 0, 
-              sales: 0, 
-              isProduced: (pObj && pObj.type === 'ផលិតឯង') 
-            };
+        // 🛡️ បើផ្ទាំង Admin Modal កំពុងបើក ធ្វើបច្ចុប្បន្នភាពស្ងាត់ៗ មិនឱ្យរលត់វិលកង់ Spinner រំខាន Admin ឡើយ
+        var modal = document.getElementById('onlineOrdersAdminModal');
+        if (modal && !modal.classList.contains('hidden')) {
+          if (typeof openOnlineOrdersModal === 'function') {
+            openOnlineOrdersModal();
           }
-          prodSummaryMap[pName].qty += qty;
-          prodSummaryMap[pName].cogs += lineCogs;
-          prodSummaryMap[pName].sales += tot;
         }
 
-        // 🛒 សង្ខេបតាមអ្នកលក់នៅកន្លែង / បុគ្គលិកកត់ត្រា (Sales by Seller / Staff)
-        var rawSeller = (t.recorded_by || 'Admin').trim();
-        var sellerKey = rawSeller.replace(/\s*\(.*?\)/g, '').trim() || 'Admin';
+        // 🛵 សម្រាប់អ្នកដឹកជញ្ជូនរោងចក្រ (Company Driver)
+        if (currentUser && currentUser.type === 'CompanyDriver') {
+          var driverContainer = document.getElementById('driverOrdersContainer');
+          if (driverContainer && typeof renderCompanyDeliveriesModule === 'function') {
+            renderCompanyDeliveriesModule(true);
+          }
 
-        if (!sellerSummaryMap[sellerKey]) {
-          sellerSummaryMap[sellerKey] = { count: 0, total: 0, cash: 0, aba: 0 };
-        }
-        sellerSummaryMap[sellerKey].count += 1;
-        sellerSummaryMap[sellerKey].total += tot;
-
-        if (t.payment_method === 'ABA') {
-          sellerSummaryMap[sellerKey].aba += paid;
-        } else if (t.payment_method === 'Cash') {
-          sellerSummaryMap[sellerKey].cash += paid;
-        }
-      });
-    }
-
-    if (settles) {
-      settles.forEach(function(s) {
-        cashTotal += parseFloat(s.paid_khr || 0);
-      });
-    }
-
-    if (document.getElementById('compSalesTotal')) document.getElementById('compSalesTotal').innerText = '៛ ' + salesTotal.toLocaleString();
-    if (document.getElementById('compCogsTotal')) document.getElementById('compCogsTotal').innerText = '៛ ' + Math.round(totalCogs).toLocaleString();
-    if (document.getElementById('compCashTotal')) document.getElementById('compCashTotal').innerText = '៛ ' + cashTotal.toLocaleString();
-    if (document.getElementById('compDebtTotal')) document.getElementById('compDebtTotal').innerText = '៛ ' + debtTotal.toLocaleString();
-
-    // 📋 បង្ហាញតារាងបរិមាណ & ដើមទុនទំនិញ
-    var tbodyProd = document.getElementById('compQtyTableBody');
-    if (tbodyProd) {
-      var pHtml = '';
-      var sumTableCogs = 0, sumTableSales = 0;
-      for (var p in prodSummaryMap) {
-        var info = prodSummaryMap[p];
-        var lineCogsNum = Math.round(info.cogs || 0);
-        var lineSalesNum = Math.round(info.sales || 0);
-        var lineProfitNum = lineSalesNum - lineCogsNum;
-        sumTableCogs += lineCogsNum;
-        sumTableSales += lineSalesNum;
-
-        var cogsText = info.isProduced ? 
-          '<span class="text-slate-400 font-bold text-[10px]">ផលិតឯង</span>' : 
-          ('៛ ' + lineCogsNum.toLocaleString());
-
-        var profitCls = (lineProfitNum > 0) ? 'text-emerald-700' : (lineProfitNum < 0 ? 'text-red-600' : 'text-slate-500');
-        var profitSign = (lineProfitNum > 0) ? '+៛ ' : (lineProfitNum < 0 ? '-៛ ' : '៛ ');
-        var profitText = profitSign + Math.abs(lineProfitNum).toLocaleString();
-
-        pHtml += '<tr class="border-b hover:bg-gray-50">' +
-          '<td class="p-2.5 font-bold text-gray-800">' + p + '</td>' +
-          '<td class="p-2.5 text-center font-black text-blue-700">' + info.qty.toLocaleString() + '</td>' +
-          '<td class="p-2.5 text-right font-black text-amber-800">' + cogsText + '</td>' +
-          '<td class="p-2.5 text-right font-black text-green-700">៛ ' + Number(info.sales).toLocaleString() + '</td>' +
-          '<td class="p-2.5 text-right font-black ' + profitCls + '">' + profitText + '</td>' +
-        '</tr>';
-      }
-      if (pHtml) {
-        var totalTableProfit = sumTableSales - sumTableCogs;
-        var totProfitCls = (totalTableProfit >= 0) ? 'text-emerald-800' : 'text-red-700';
-        var totProfitSign = (totalTableProfit > 0) ? '+៛ ' : (totalTableProfit < 0 ? '-៛ ' : '៛ ');
-        pHtml += '<tr class="bg-emerald-50 font-black border-t-2 border-emerald-300">' +
-          '<td class="p-2.5 text-emerald-950" colspan="2">សរុបរួមមុខទំនិញទាំងអស់</td>' +
-          '<td class="p-2.5 text-right text-amber-900">៛ ' + sumTableCogs.toLocaleString() + '</td>' +
-          '<td class="p-2.5 text-right text-green-900">៛ ' + sumTableSales.toLocaleString() + '</td>' +
-          '<td class="p-2.5 text-right ' + totProfitCls + '">' + totProfitSign + Math.abs(totalTableProfit).toLocaleString() + '</td>' +
-        '</tr>';
-      }
-      tbodyProd.innerHTML = pHtml || '<tr><td colspan="5" class="p-4 text-center text-gray-400 italic">គ្មានការលក់ក្នុងចន្លោះថ្ងៃនេះ</td></tr>';
-    }
-
-    // 🛒 បង្ហាញតារាងការលក់តាមអ្នកលក់នៅកន្លែង / បុគ្គលិក
-    var tbodySeller = document.getElementById('compSellerTableBody');
-    if (tbodySeller) {
-      var sHtml = '';
-      for (var s in sellerSummaryMap) {
-        var sInfo = sellerSummaryMap[s];
-        sHtml += '<tr class="border-b hover:bg-gray-50">' +
-          '<td class="p-2.5 font-bold text-gray-800"><i class="fas fa-user-circle text-emerald-600 mr-1.5"></i>' + s + '</td>' +
-          '<td class="p-2.5 text-center font-bold text-slate-700">' + sInfo.count + ' លើក</td>' +
-          '<td class="p-2.5 text-right font-bold text-emerald-800">៛ ' + Number(sInfo.cash).toLocaleString() + '</td>' +
-          '<td class="p-2.5 text-right font-bold text-blue-800">៛ ' + Number(sInfo.aba).toLocaleString() + '</td>' +
-          '<td class="p-2.5 text-right font-black text-green-700">៛ ' + Number(sInfo.total).toLocaleString() + '</td>' +
-        '</tr>';
-      }
-      tbodySeller.innerHTML = sHtml || '<tr><td colspan="5" class="p-4 text-center text-gray-400 italic">គ្មានទិន្នន័យអ្នកលក់</td></tr>';
-    }
-
-  } catch(e) {
-    console.error("Company summary error:", e);
-  }
-}
-
-function selectMatchedStmtCustomer(custName) {
-  var nameInp = document.getElementById('custSearchInp');
-  var selEl = document.getElementById('custSelectDropdown');
-  if (nameInp) nameInp.value = custName;
-  if (selEl) selEl.value = custName;
-  fetchFullStatementFromSupabase();
-}
-
-// 👤 មុខងារទាញកាតគ្រីអតិថិជន (គណនាតាមស្តង់ដារគណនេយ្យ ១០០% គ្មានការបូកស្ទួន & ស្គាល់ឈ្មោះឆ្លាតវៃ)
-async function fetchFullStatementFromSupabase() {
-  var nameInp = document.getElementById('custSearchInp');
-  var selEl = document.getElementById('custSelectDropdown');
-  var rawQuery = (nameInp && nameInp.value.trim()) ? nameInp.value.trim() : (selEl ? selEl.value.trim() : '');
-  var sd = document.getElementById('custStartDate') ? document.getElementById('custStartDate').value : '';
-  var ed = document.getElementById('custEndDate') ? document.getElementById('custEndDate').value : '';
-  var container = document.getElementById('statementReportContainer');
-
-  if (!rawQuery || !sd || !ed) {
-    if (typeof kcAlert === 'function') {
-      await kcAlert({
-        title: "ខ្វះព័ត៌មាន",
-        message: "សូមជ្រើសរើសឈ្មោះអតិថិជន ឬ Walk-in និងកំណត់ចន្លោះកាលបរិច្ឆេទឱ្យបានត្រឹមត្រូវ!",
-        type: "warning"
-      });
-    } else {
-      showToast("សូមរើសឈ្មោះ និងកាលបរិច្ឆេទ!", "error");
-    }
-    return;
-  }
-
-  if (sd > ed) {
-    if (typeof kcAlert === 'function') {
-      await kcAlert({
-        title: "កាលបរិច្ឆេទមិនត្រឹមត្រូវ",
-        message: "ថ្ងៃចាប់ផ្តើម មិនអាចធំជាង ថ្ងៃបញ្ចប់ បានឡើយ!",
-        type: "warning"
-      });
-    } else {
-      showToast("ថ្ងៃចាប់ផ្តើម មិនអាចធំជាង ថ្ងៃបញ្ចប់ ទេ!", "error");
-    }
-    return;
-  }
-
-  container.innerHTML = '<div class="text-center py-8 text-gray-400 italic text-xs"><i class="fas fa-spinner fa-spin text-green-600 text-base"></i> កំពុងទាញទិន្នន័យកាតគ្រី...</div>';
-
-  try {
-    // 🔎 ស្វែងរកឈ្មោះពិតប្រាកដ (ស្គាល់ទាំង Walk-in, អក្សរតូច/ធំ, និងឈ្មោះខ្លីៗ)
-    var name = rawQuery;
-    var normalized = rawQuery.toLowerCase().replace(/[\s\-_]/g, '');
-    if (normalized === 'walkin' || rawQuery.indexOf('លក់នៅកន្លែង') !== -1) {
-      name = 'Walk-in';
-    } else {
-      var exactCust = (allCustomers || []).find(function(c) {
-        return String(c.full_name || '').trim().toLowerCase() === rawQuery.toLowerCase();
-      });
-      if (exactCust) {
-        name = String(exactCust.full_name).trim();
-      } else {
-        var partialCusts = (allCustomers || []).filter(function(c) {
-          var cn = String(c.full_name || '').trim();
-          return cn && c.role !== 'Admin' && c.role !== 'Seller' && c.role !== 'Cashier' && c.type !== 'CompanyDriver' && cn.toLowerCase().indexOf(rawQuery.toLowerCase()) !== -1;
-        });
-        if (partialCusts.length === 1) {
-          name = String(partialCusts[0].full_name).trim();
-        } else {
-          // ឆែកក្នុងតារាង transactions ផ្ទាល់ (ក្រែងជាអតិថិជន Online ឬវាយឈ្មោះខ្លី)
-          const { data: matchRows } = await supabaseClient
-            .from('transactions')
-            .select('customer_name')
-            .ilike('customer_name', '%' + rawQuery + '%')
-            .limit(60);
-
-          var uniqMap = {};
-          (matchRows || []).forEach(function(r) {
-            var cn = String(r.customer_name || '').trim();
-            if (cn && !uniqMap[cn.toLowerCase()]) uniqMap[cn.toLowerCase()] = cn;
-          });
-          var uniqNames = Object.values(uniqMap);
-
-          if (uniqNames.length === 1) {
-            name = uniqNames[0];
-          } else if (uniqNames.length > 1) {
-            var exactTx = uniqNames.find(function(n) { return n.toLowerCase() === rawQuery.toLowerCase(); });
-            if (exactTx) {
-              name = exactTx;
-            } else {
-              var pickHtml = '<div class="card border-t-4 border-blue-600 p-4 bg-white space-y-2.5">' +
-                '<div class="text-xs font-black text-blue-950"><i class="fas fa-users text-blue-600 mr-1.5"></i> រកឃើញឈ្មោះស្រដៀងគ្នាចំនួន ' + uniqNames.length + ' នាក់ — សូមចុចរើសឈ្មោះណាមួយ៖</div>' +
-                '<div class="flex flex-wrap gap-2">';
-              uniqNames.forEach(function(mName) {
-                var safeTxt = mName.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-                var safeArg = mName.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
-                pickHtml += '<button type="button" onclick="selectMatchedStmtCustomer(\'' + safeArg + '\')" class="px-3 py-1.5 bg-blue-50 hover:bg-blue-600 text-blue-900 hover:text-white border border-blue-200 rounded-xl text-xs font-bold transition active:scale-95">' + safeTxt + '</button>';
-              });
-              pickHtml += '</div></div>';
-              container.innerHTML = pickHtml;
-              return;
+          var newRecord = payload.new || {};
+          if (newRecord.status === 'Assigned' && newRecord.driver_name === currentUser.fullName) {
+            if (typeof playOrderChime === 'function') playOrderChime();
+            if (navigator.vibrate) {
+              navigator.vibrate([400, 200, 400, 200, 600]);
             }
+            showToast("🛵 [ការងារថ្មី] Admin បានចាត់ចែងការដឹកទឹកថ្មីឱ្យអ្នក!", "success");
           }
         }
-      }
-    }
-
-    if (nameInp) nameInp.value = name;
-    if (selEl) selEl.value = name;
-
-    var namePattern = String(name).replace(/[%_]/g, '\\$&');
-
-    // 🇰🇭 កំណត់ម៉ោងកម្ពុជា UTC+7 ច្បាស់លាស់
-    var startIso = sd + 'T00:00:00+07:00';
-    var endIso = ed + 'T23:59:59.999+07:00';
-
-    // ១. ស្វែងរកជើងទឹកដកក្នុងចន្លោះថ្ងៃតាមម៉ោងកម្ពុជា
-    const { data: items, error: itemErr } = await supabaseClient
-      .from('transactions')
-      .select('*')
-      .ilike('customer_name', namePattern)
-      .gte('created_at', startIso)
-      .lte('created_at', endIso)
-      .order('created_at', { ascending: true });
-
-    if (itemErr) throw itemErr;
-
-    // ២. ស្វែងរកការទូទាត់សង (Settlements) ក្នុងចន្លោះថ្ងៃតាមម៉ោងកម្ពុជា
-    const { data: payments, error: payErr } = await supabaseClient
-      .from('settlements')
-      .select('*')
-      .ilike('customer_name', namePattern)
-      .gte('settled_at', startIso)
-      .lte('settled_at', endIso)
-      .order('settled_at', { ascending: true });
-
-    if (payErr) throw payErr;
-
-    // ៣. ស្វែងរកបំណុលចាស់មុនថ្ងៃ Start Date (Balance Forward)
-    const { data: oldSet } = await supabaseClient
-      .from('settlements')
-      .select('balance_khr, settled_at')
-      .ilike('customer_name', namePattern)
-      .lt('settled_at', startIso)
-      .order('id', { ascending: false })
-      .limit(1)
-      .maybeSingle();
-
-    var prevDebt = 0;
-    if (oldSet) {
-      prevDebt = parseFloat(oldSet.balance_khr || 0);
-      var lastSetTime = oldSet.settled_at;
-
-      const { data: extraTrans } = await supabaseClient
-        .from('transactions')
-        .select('total, payment_method')
-        .ilike('customer_name', namePattern)
-        .gt('created_at', lastSetTime)
-        .lt('created_at', startIso);
-
-      (extraTrans || []).forEach(function(u) {
-        if (u.payment_method === 'Debt') {
-          prevDebt += parseFloat(u.total || 0);
-        }
-      });
-    } else {
-      const { data: allPastTrans } = await supabaseClient
-        .from('transactions')
-        .select('total, payment_method')
-        .ilike('customer_name', namePattern)
-        .lt('created_at', startIso);
-
-      const { data: allPastSets } = await supabaseClient
-        .from('settlements')
-        .select('paid_khr')
-        .ilike('customer_name', namePattern)
-        .lt('settled_at', startIso);
-
-      var pastPurchases = 0;
-      var pastPaid = 0;
-      (allPastTrans || []).forEach(function(u) {
-        if (u.payment_method === 'Debt') pastPurchases += parseFloat(u.total || 0);
-      });
-      (allPastSets || []).forEach(function(s) {
-        pastPaid += parseFloat(s.paid_khr || 0);
-      });
-      prevDebt = Math.max(0, pastPurchases - pastPaid);
-    }
-
-    var totalPurchased = 0;
-    var totalPaidInMonth = 0;
-    var unpaidCount = 0;
-    var unpaidTotal = 0;
-    var productSummary = {};
-
-    // ៤. គណនាជើងទឹកក្នុងខែ (ចៀសវាងការបូកស្ទួនជាមួយ Settlement)
-    (items || []).forEach(function(i) {
-      var tot = parseFloat(i.total || 0);
-      var q = parseFloat(i.qty || 0);
-      totalPurchased += tot;
-
-      if (i.status === 'Unpaid') {
-        unpaidCount++;
-        var paidPart = parseFloat(i.paid_khr || 0);
-        unpaidTotal += Math.max(0, tot - paidPart);
-        if (paidPart > 0) totalPaidInMonth += paidPart;
-      } else if (i.status === 'Paid' && i.payment_method !== 'Debt') {
-        totalPaidInMonth += parseFloat(i.paid_khr || tot);
-      }
-
-      if (i.product_name) {
-        productSummary[i.product_name] = (productSummary[i.product_name] || 0) + q;
-      }
-    });
-
-    // ៥. បូកប្រាក់ដែលបានសងតាម Settlement ក្នុងខែនេះ
-    (payments || []).forEach(function(p) {
-      totalPaidInMonth += parseFloat(p.paid_khr || 0);
-    });
-
-    // ៦. គណនាបំណុលសរុបជាក់ស្តែងចុងក្រោយ (ត្រឹមត្រូវ ១០០% តាមស្តង់ដារគណនេយ្យ)
-    var finalBalance = Math.max(0, prevDebt + totalPurchased - totalPaidInMonth);
-
-    stmtDataCache = {
-      custName: name,
-      sd: sd,
-      ed: ed,
-      items: items || [],
-      payments: payments || [],
-      prevDebt: prevDebt,
-      totalPurchased: totalPurchased,
-      totalPaid: totalPaidInMonth,
-      finalBalance: finalBalance,
-      unpaidCount: unpaidCount,
-      unpaidTotal: unpaidTotal,
-      productSummary: productSummary
-    };
-
-    stmtCurrentFilter = 'ALL';
-    renderStatementReportUI();
-
-  } catch(err) {
-    container.innerHTML = '<div class="p-4 text-center text-red-500 font-bold">កំហុស៖ ' + err.message + '</div>';
-  }
-}
-
-var stmtQrCurrency = 'KHR';
-
-function setStatementQrCurrency(curr) {
-  stmtQrCurrency = (curr === 'USD') ? 'USD' : 'KHR';
-  renderStatementReportUI();
-}
-
-function setStatementFilter(filterType) {
-  stmtCurrentFilter = filterType;
-  renderStatementReportUI();
-}
-
-function renderStatementReportUI() {
-  var res = stmtDataCache;
-  var container = document.getElementById('statementReportContainer');
-  if (!res || !container) return;
-
-  var allCount = res.items.length;
-  var unpaidCount = res.unpaidCount || 0;
-  var paidCount = allCount - unpaidCount;
-
-  // ១. បដាដំណឹងជំពាក់
-  var alertBannerHtml = '';
-  if (unpaidCount > 0) {
-    alertBannerHtml = '<div onclick="setStatementFilter(\'UNPAID\')" class="cursor-pointer p-3.5 bg-gradient-to-r from-orange-50 via-amber-50 to-orange-50 border-2 border-orange-300 hover:border-orange-500 rounded-2xl flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2.5 transition shadow-xs">' +
-      '<div class="flex items-center gap-2.5">' +
-        '<div class="w-10 h-10 rounded-xl bg-orange-100 text-orange-600 flex items-center justify-center text-xl shadow-inner">' +
-          '<i class="fas fa-triangle-exclamation animate-bounce"></i>' +
-        '</div>' +
-        '<div>' +
-          '<b class="text-xs sm:text-sm text-orange-950 block">⚠️ អតិថិជននេះមានទំនិញជំពាក់ចំនួន <span class="text-red-600 font-black">' + unpaidCount + ' ជើង</span></b>' +
-          '<span class="text-[11px] text-orange-700 font-bold">ទឹកប្រាក់ជំពាក់ក្នុងខែនេះ៖ ៛ ' + res.unpaidTotal.toLocaleString() + '</span>' +
-        '</div>' +
-      '</div>' +
-      '<button type="button" class="px-3.5 py-1.5 bg-orange-600 hover:bg-orange-700 text-white rounded-xl text-xs font-bold shadow active:scale-95 transition flex items-center gap-1.5">' +
-        '<i class="fas fa-filter"></i> មើលតែជើងជំពាក់' +
-      '</button>' +
-    '</div>';
-  } else {
-    alertBannerHtml = '<div class="p-3 bg-green-50 border border-green-200 rounded-2xl flex items-center gap-2 text-green-900 text-xs font-bold">' +
-      '<i class="fas fa-check-circle text-green-600 text-base"></i> អតិថិជននេះបានទូទាត់គ្រប់ចំនួនក្នុងខែនេះ (គ្មានជើងជំពាក់)' +
-    '</div>';
-  }
-
-  // ២. ប្រអប់សង្ខេបបរិមាណទឹក
-  var prodSummaryHtml = '';
-  var prodKeys = Object.keys(res.productSummary || {});
-  if (prodKeys.length > 0) {
-    prodSummaryHtml = '<div class="bg-blue-50/80 p-3 rounded-2xl border border-blue-200 space-y-1.5">' +
-      '<div class="text-xs font-black text-blue-950 flex items-center gap-1.5">' +
-        '<i class="fas fa-cubes-stacked text-blue-600"></i> សរុបបរិមាណទឹកដែលបានដកក្នុងខែនេះ៖' +
-      '</div>' +
-      '<div class="flex flex-wrap gap-2 pt-0.5">';
-    prodKeys.forEach(function(pKey) {
-      var unitLabel = (pKey.indexOf("ធុង") !== -1) ? "ធុង" : (pKey.indexOf("យួរ") !== -1 ? "យួរ" : "ឯកតា");
-      prodSummaryHtml += '<div class="bg-white px-3 py-1.5 rounded-xl border border-blue-200 shadow-2xs flex items-center gap-1.5">' +
-        '<span class="text-xs text-gray-700 font-bold">' + pKey + '៖</span>' +
-        '<b class="text-xs text-blue-800 font-black">' + Number(res.productSummary[pKey]).toLocaleString() + ' ' + unitLabel + '</b>' +
-      '</div>';
-    });
-    prodSummaryHtml += '</div></div>';
-  }
-
-  // ៣. ប៊ូតុង Filter Tabs
-  var filterTabsHtml = '<div class="flex flex-wrap gap-1.5 p-1 bg-gray-100 rounded-2xl border">' +
-    '<button type="button" onclick="setStatementFilter(\'ALL\')" class="flex-1 py-2 px-2 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1 ' + (stmtCurrentFilter === 'ALL' ? 'bg-blue-700 text-white shadow' : 'bg-transparent text-gray-600 hover:bg-gray-200') + '">' +
-      'ទាំងអស់ (' + allCount + ')' +
-    '</button>' +
-    '<button type="button" onclick="setStatementFilter(\'UNPAID\')" class="flex-1 py-2 px-2 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1 ' + (stmtCurrentFilter === 'UNPAID' ? 'bg-orange-600 text-white shadow' : 'bg-transparent text-gray-600 hover:bg-gray-200') + '">' +
-      '⚠️ តែជើងជំពាក់ (' + unpaidCount + ')' +
-    '</button>' +
-    '<button type="button" onclick="setStatementFilter(\'PAID\')" class="flex-1 py-2 px-2 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1 ' + (stmtCurrentFilter === 'PAID' ? 'bg-green-700 text-white shadow' : 'bg-transparent text-gray-600 hover:bg-gray-200') + '">' +
-      '✅ ទូទាត់រួច (' + paidCount + ')' +
-    '</button>' +
-  '</div>';
-
-  // ៤. តារាងជើងទឹកតាម Filter
-  var filteredItems = res.items.filter(function(i) {
-    if (stmtCurrentFilter === 'UNPAID') return i.status === 'Unpaid';
-    if (stmtCurrentFilter === 'PAID') return i.status === 'Paid';
-    return true;
-  });
-
-  var itemsHtml = '';
-  filteredItems.forEach(function(item, idx) {
-    var isUnpaid = (item.status === 'Unpaid');
-    var dateStr = new Date(item.created_at).toLocaleString('km-KH', { dateStyle: 'short', timeStyle: 'short' });
-    var recText = item.recorded_by ? '<br><small class="text-amber-800 font-bold bg-amber-50 px-1 py-0.2 rounded border border-amber-200 text-[9px] inline-block mt-0.5"><i class="fas fa-truck mr-1"></i>ដកដោយ: ' + item.recorded_by + '</small>' : '';
-
-    itemsHtml += '<tr class="border-b ' + (isUnpaid ? 'bg-orange-50/40' : 'hover:bg-gray-50') + '">' +
-      '<td class="p-2 text-center text-[10px]">' + (idx + 1) + '</td>' +
-      '<td class="p-2 text-gray-500 text-[10px] whitespace-nowrap">' + dateStr + '</td>' +
-      '<td class="p-2 font-bold text-gray-800">' + item.product_name + recText + '</td>' +
-      '<td class="p-2 text-center font-bold text-blue-700">' + item.qty + '</td>' +
-      '<td class="p-2 text-right text-gray-600">' + Number(item.price).toLocaleString() + '</td>' +
-      '<td class="p-2 text-right font-black ' + (isUnpaid ? 'text-orange-700' : 'text-green-700') + '">' + Number(item.total).toLocaleString() + ' ៛</td>' +
-      '<td class="p-2 text-center"><span class="px-2 py-0.5 rounded-full text-[9px] font-bold ' + (isUnpaid ? 'bg-orange-100 text-orange-800 border border-orange-200' : 'bg-green-100 text-green-800') + '">' + (isUnpaid ? 'ជំពាក់' : 'បង់រួច') + '</span></td>' +
-    '</tr>';
-  });
-
-  var payHtml = '';
-  if (res.payments && res.payments.length > 0) {
-    payHtml += '<div class="p-3 bg-blue-50/80 border-t border-b border-blue-200 text-xs space-y-1"><b class="text-blue-900 block"><i class="fas fa-hand-holding-dollar mr-1"></i> ប្រាក់បានបង់សងក្នុងខែនេះ៖</b>';
-    res.payments.forEach(function(p) {
-      payHtml += '<div class="flex justify-between bg-white p-2 rounded-xl border border-blue-100 text-xs text-blue-900"><span>' + new Date(p.settled_at).toLocaleDateString('km-KH') + ' (' + p.pay_method + ' - ទទួល៖ ' + p.admin_name + ')</span><b class="text-blue-700 font-black">-៛ ' + Number(p.paid_khr).toLocaleString() + '</b></div>';
-    });
-    payHtml += '</div>';
-  }
-
-  // 📱 ៥. បង្កើត QR Code ទូទាត់បំណុលលើកាតគ្រី (បើនៅសល់បំណុល > 0, អាយុ ៣៦៥ ថ្ងៃ គិតចាប់ពីពេលបង្កើត)
-  var qrToggleBarHtml = '';
-  var stmtQrSectionHtml = '';
-  var balDue = Math.round(res.finalBalance || 0);
-  if (balDue > 0) {
-    var rateU = (typeof exchangeRateUSD !== 'undefined' && exchangeRateUSD > 0) ? exchangeRateUSD : 4100;
-    var billCode = 'STMT-' + String(res.ed || '').replace(/[^0-9]/g, '');
-    var dynQr = (typeof kcBuildDynamicKhqr === 'function')
-      ? kcBuildDynamicKhqr(stmtQrCurrency, balDue, billCode, 365)
-      : null;
-
-    if (dynQr) {
-      qrToggleBarHtml = '<div class="flex items-center justify-between gap-2 bg-blue-50/80 p-2 rounded-2xl border border-blue-200 text-xs font-bold">' +
-        '<span class="text-blue-950 pl-1"><i class="fas fa-qrcode text-blue-600 mr-1"></i> ជ្រើសរើស QR លើវិក្កយបត្រ៖</span>' +
-        '<div class="grid grid-cols-2 gap-1 p-0.5 bg-white rounded-xl border border-blue-200">' +
-          '<button type="button" onclick="setStatementQrCurrency(\'KHR\')" class="px-3 py-1 rounded-lg transition ' + (stmtQrCurrency === 'KHR' ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100') + '">🇰🇭 រៀល (៛)</button>' +
-          '<button type="button" onclick="setStatementQrCurrency(\'USD\')" class="px-3 py-1 rounded-lg transition ' + (stmtQrCurrency === 'USD' ? 'bg-emerald-600 text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100') + '">💵 ដុល្លារ ($)</button>' +
-        '</div>' +
-      '</div>';
-    }
-
-    var qrVisualHtml = '';
-    if (dynQr && dynQr.khqr && typeof window.qrcode === 'function') {
-      try {
-        var qrObj = window.qrcode(0, 'M');
-        qrObj.addData(dynQr.khqr, 'Byte');
-        qrObj.make();
-        var qCount = qrObj.getModuleCount();
-        var qSize = 420;
-        var qPad = 12;
-        var qCv = document.createElement('canvas');
-        qCv.width = qSize;
-        qCv.height = qSize;
-        var qCtx = qCv.getContext('2d');
-        qCtx.fillStyle = '#ffffff';
-        qCtx.fillRect(0, 0, qSize, qSize);
-        var qCell = (qSize - qPad * 2) / qCount;
-        qCtx.fillStyle = '#0f172a';
-        for (var qrR = 0; qrR < qCount; qrR++) {
-          for (var qrC = 0; qrC < qCount; qrC++) {
-            if (qrObj.isDark(qrR, qrC)) {
-              var qx1 = Math.floor(qPad + qrC * qCell);
-              var qy1 = Math.floor(qPad + qrR * qCell);
-              var qx2 = Math.ceil(qPad + (qrC + 1) * qCell);
-              var qy2 = Math.ceil(qPad + (qrR + 1) * qCell);
-              qCtx.fillRect(qx1, qy1, qx2 - qx1, qy2 - qy1);
-            }
-          }
-        }
-        qrVisualHtml = '<img src="' + qCv.toDataURL('image/png') + '" class="w-36 h-36 mx-auto block" alt="KHQR">';
-      } catch (_) {}
-    }
-    if (!qrVisualHtml) {
-      qrVisualHtml = (dynQr && dynQr.qrDataUrl)
-        ? ('<img src="' + dynQr.qrDataUrl + '" class="w-36 h-36 mx-auto block" alt="KHQR">')
-        : ((dynQr && dynQr.qrTableHtml)
-            ? dynQr.qrTableHtml
-            : ((typeof storeAbaQrCodeBase64 !== 'undefined' && storeAbaQrCodeBase64)
-                ? ('<img src="' + storeAbaQrCodeBase64 + '" class="w-36 h-36 mx-auto block" alt="KHQR">')
-                : ''));
-    }
-    if (qrVisualHtml) {
-      var qrMainAmt = dynQr ? dynQr.amountDisplay : ('៛ ' + balDue.toLocaleString());
-      var qrAltAmt = (stmtQrCurrency === 'USD' && dynQr)
-        ? ('≈ ៛ ' + balDue.toLocaleString())
-        : ('≈ $ ' + (balDue / rateU).toFixed(2));
-      var qrNote = dynQr
-        ? ('គណនី៖ ' + dynQr.merchantName + ' • កំណត់ចំនួនលុយអូតូ (សុពលភាព ១ ឆ្នាំ)')
-        : 'ស្កេន ABA KHQR ឬទូទាត់ជាលុយសុទ្ធក៏បាន';
-
-      stmtQrSectionHtml = '<div class="p-3.5 bg-blue-50/70 border-t border-blue-200 text-center space-y-1.5">' +
-        '<div class="text-xs font-black text-blue-950">📲 ស្កេន KHQR ដើម្បីទូទាត់បំណុល (ឬបង់លុយសុទ្ធក៏បាន)</div>' +
-        '<div id="stmtQrVisualBox" class="inline-block bg-white p-2 rounded-2xl border border-blue-200 shadow-xs">' +
-          qrVisualHtml +
-        '</div>' +
-        '<div class="text-sm font-black text-blue-800">' + qrMainAmt + ' <span class="text-xs font-bold text-slate-500">(' + qrAltAmt + ')</span></div>' +
-        '<div class="text-[10px] font-bold text-slate-500">' + qrNote + '</div>' +
-      '</div>';
-    }
-  }
-
-  container.innerHTML = '<div class="space-y-3 mt-4">' +
-    '<div class="no-print space-y-3">' +
-      alertBannerHtml +
-      prodSummaryHtml +
-      filterTabsHtml +
-      qrToggleBarHtml +
-    '</div>' +
-
-    '<div id="statementPrintableArea" class="card p-0 overflow-hidden shadow-2xl border border-gray-200 mb-0 bg-white">' +
-      '<div class="bg-green-800 text-white p-5 text-center">' +
-        '<b class="text-lg uppercase tracking-widest flex items-center justify-center gap-2"><i class="fas fa-file-invoice"></i> KC WATER - កាតគ្រីអតិថិជន</b>' +
-        '<p class="text-xs mt-1 font-bold">ឈ្មោះអតិថិជន៖ ' + res.custName + '</p>' +
-        '<p class="text-[10px] opacity-80 mt-0.5">គិតចាប់ពីថ្ងៃ៖ ' + res.sd + ' ដល់ ' + res.ed + '</p>' +
-      '</div>' +
-
-      '<div class="p-3 bg-orange-50 border-b border-orange-200 flex justify-between items-center text-xs text-orange-950 font-bold">' +
-        '<span>បំណុលចាស់ពីមុន (Balance Forward)៖</span>' +
-        '<b class="text-sm font-black text-orange-700">៛ ' + res.prevDebt.toLocaleString() + '</b>' +
-      '</div>' +
-
-      '<div class="overflow-x-auto"><table class="w-full text-left text-xs border-collapse"><thead class="bg-gray-100 text-gray-700 font-bold border-b"><tr><th class="p-2.5 text-center w-8">ល.រ</th><th class="p-2.5 text-[10px]">ថ្ងៃ/ម៉ោង</th><th class="p-2.5">មុខទំនិញ</th><th class="p-2.5 text-center">ចំនួន</th><th class="p-2.5 text-right">តម្លៃរាយ</th><th class="p-2.5 text-right">សរុប</th><th class="p-2.5 text-center">ស្ថានភាព</th></tr></thead><tbody>' + (itemsHtml || '<tr><td colspan="7" class="p-4 text-center text-gray-400 italic">គ្មានទិន្នន័យដកទំនិញត្រូវតាមការចម្រាញ់នេះឡើយ</td></tr>') + '</tbody></table></div>' +
-
-      payHtml +
-
-      '<div class="p-4 bg-green-50 space-y-1.5 text-xs border-t-2 border-green-200 font-bold">' +
-        '<div class="flex justify-between text-gray-700"><span>សរុបទំនិញដកថ្មី (+)៖</span><b class="text-gray-900">៛ ' + res.totalPurchased.toLocaleString() + '</b></div>' +
-        '<div class="flex justify-between text-blue-700"><span>សរុបប្រាក់បានសងក្នុងខែ (-)៖</span><b>-៛ ' + res.totalPaid.toLocaleString() + '</b></div>' +
-        '<div class="flex justify-between text-base font-black text-green-950 border-t border-green-300 pt-1 mt-1"><span>សរុបបំណុលនៅសល់ជាក់ស្ដែង (=)៖</span><span class="text-green-800 text-lg">៛ ' + res.finalBalance.toLocaleString() + '</span></div>' +
-      '</div>' +
-
-      stmtQrSectionHtml +
-    '</div>' +
-
-    '<div class="no-print grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">' +
-      '<button onclick="downloadStatementPDF()" class="py-3 bg-red-600 hover:bg-red-700 text-white rounded-xl font-bold text-xs shadow flex items-center justify-center gap-1.5 active:scale-95 transition"><i class="fas fa-file-pdf"></i> ទាញយក PDF A4</button>' +
-      '<button onclick="downloadStatementPNG()" class="py-3 bg-gray-800 hover:bg-gray-900 text-white rounded-xl font-bold text-xs shadow flex items-center justify-center gap-1.5 active:scale-95 transition"><i class="fas fa-image"></i> ទាញយក PNG</button>' +
-      '<button onclick="shareStatementPNG()" class="py-3 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold text-xs shadow flex items-center justify-center gap-1.5 active:scale-95 transition"><i class="fas fa-share-nodes"></i> ផ្ញើ Telegram</button>' +
-      '<button type="button" onclick="printCustomerStatement()" class="py-3 bg-gray-600 hover:bg-gray-700 text-white rounded-xl font-bold text-xs shadow flex items-center justify-center gap-1.5 active:scale-95 transition"><i class="fas fa-print"></i> បោះពុម្ព</button>' +
-    '</div>' +
-  '</div>';
-}
-function copyLiveCanvasesToImages(liveEl, cloneEl) {
-  if (!liveEl || !cloneEl) return;
-  var liveCanvases = liveEl.querySelectorAll('canvas');
-  var cloneCanvases = cloneEl.querySelectorAll('canvas');
-  for (var i = 0; i < liveCanvases.length && i < cloneCanvases.length; i++) {
-    var lc = liveCanvases[i];
-    var cc = cloneCanvases[i];
-    if (!lc || !cc || lc.width === 0 || lc.height === 0) continue;
-    try {
-      var img = document.createElement('img');
-      img.src = lc.toDataURL('image/png');
-      img.style.width = (lc.offsetWidth || 144) + 'px';
-      img.style.height = (lc.offsetHeight || 144) + 'px';
-      img.style.display = 'block';
-      img.style.margin = '0 auto';
-      img.style.imageRendering = 'pixelated';
-      cc.parentNode.replaceChild(img, cc);
-    } catch (_) {}
-  }
-}
-
-async function rasterizeStmtQrTables(rootEl) {
-  if (!rootEl) return;
-
-  // ១. បម្លែង Table QR (រកទាំងក្នុង #stmtQrVisualBox និង Table 21x21+ ដែលគ្មាន <th>)
-  var tables = Array.prototype.slice.call(rootEl.querySelectorAll('table')).filter(function(tbl) {
-    if (tbl.closest && tbl.closest('#stmtQrVisualBox')) return true;
-    return tbl.rows && tbl.rows.length >= 21 && !tbl.querySelector('th');
-  });
-
-  tables.forEach(function(tbl) {
-    if (!tbl.rows || tbl.rows.length === 0) return;
-    var rCount = tbl.rows.length;
-    var cCount = tbl.rows[0].cells.length || rCount;
-    var maxSide = Math.max(rCount, cCount);
-    var cell = Math.max(4, Math.floor(240 / maxSide));
-    var dim = cell * maxSide;
-    var c = document.createElement('canvas');
-    c.width = dim;
-    c.height = dim;
-    var ctx = c.getContext('2d');
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, dim, dim);
-    for (var r = 0; r < rCount; r++) {
-      var cells = tbl.rows[r].cells;
-      for (var col = 0; col < cells.length; col++) {
-        var td = cells[col];
-        var bg = (getComputedStyle(td).backgroundColor || '').replace(/\s+/g, '').toLowerCase();
-        var inlineBg = (td.style && (td.style.backgroundColor || td.style.background) || '').trim().toLowerCase();
-        var attrBg = (td.getAttribute('bgcolor') || '').trim().toLowerCase();
-        var isDark = (bg && bg !== 'rgba(0,0,0,0)' && bg !== 'transparent' && bg !== 'rgb(255,255,255)')
-          || (inlineBg && inlineBg !== 'transparent' && inlineBg !== '#fff' && inlineBg !== '#ffffff' && inlineBg !== 'white')
-          || (attrBg && attrBg !== '#fff' && attrBg !== '#ffffff' && attrBg !== 'white');
-        if (isDark) {
-          ctx.fillStyle = (bg && bg !== 'rgba(0,0,0,0)' && bg !== 'transparent') ? bg : '#000000';
-          ctx.fillRect(col * cell, r * cell, cell, cell);
-        }
-      }
-    }
-    var img = document.createElement('img');
-    img.src = c.toDataURL('image/png');
-    img.alt = 'KHQR';
-    img.style.width = '144px';
-    img.style.height = '144px';
-    img.style.display = 'block';
-    img.style.margin = '0 auto';
-    img.style.imageRendering = 'pixelated';
-    tbl.parentNode.replaceChild(img, tbl);
-  });
-
-  // ២. បម្លែង <svg> QR (បើមាន) ទៅជា PNG <img>
-  var qrBox = rootEl.querySelector('#stmtQrVisualBox');
-  if (qrBox) {
-    var svgs = Array.prototype.slice.call(qrBox.querySelectorAll('svg'));
-    for (var sIdx = 0; sIdx < svgs.length; sIdx++) {
-      var svg = svgs[sIdx];
-      try {
-        var xml = new XMLSerializer().serializeToString(svg);
-        var svgUrl = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(xml);
-        await new Promise(function(resolve) {
-          var tmp = new Image();
-          tmp.onload = function() {
-            var c = document.createElement('canvas');
-            c.width = 240; c.height = 240;
-            var ctx = c.getContext('2d');
-            ctx.fillStyle = '#ffffff';
-            ctx.fillRect(0, 0, 240, 240);
-            ctx.drawImage(tmp, 0, 0, 240, 240);
-            var outImg = document.createElement('img');
-            outImg.src = c.toDataURL('image/png');
-            outImg.style.width = '144px';
-            outImg.style.height = '144px';
-            outImg.style.display = 'block';
-            outImg.style.margin = '0 auto';
-            svg.parentNode.replaceChild(outImg, svg);
-            resolve();
-          };
-          tmp.onerror = resolve;
-          tmp.src = svgUrl;
-        });
-      } catch (_) {}
-    }
-
-    // ៣. បម្លែង <img> ក្នុងប្រអប់ QR (ដូចជា GIF ឬ SVG data URL) ទៅជា PNG សុទ្ធ
-    var qrImgs = Array.prototype.slice.call(qrBox.querySelectorAll('img'));
-    for (var qIdx = 0; qIdx < qrImgs.length; qIdx++) {
-      var qImg = qrImgs[qIdx];
-      if (!qImg.src || qImg.src.indexOf('data:image/png') === 0) continue;
-      await new Promise(function(resolve) {
-        var tmp = new Image();
-        if (/^https?:/i.test(qImg.src)) tmp.crossOrigin = 'anonymous';
-        tmp.onload = function() {
-          try {
-            var c = document.createElement('canvas');
-            c.width = Math.max(tmp.naturalWidth || 240, 240);
-            c.height = Math.max(tmp.naturalHeight || 240, 240);
-            var ctx = c.getContext('2d');
-            ctx.fillStyle = '#ffffff';
-            ctx.fillRect(0, 0, c.width, c.height);
-            ctx.imageSmoothingEnabled = false;
-            ctx.drawImage(tmp, 0, 0, c.width, c.height);
-            qImg.src = c.toDataURL('image/png');
-          } catch (_) {}
-          resolve();
-        };
-        tmp.onerror = resolve;
-        tmp.src = qImg.src;
-      });
-    }
-  }
-}
-
-function waitStmtImagesReady(rootEl) {
-  var imgs = rootEl ? Array.prototype.slice.call(rootEl.querySelectorAll('img')) : [];
-  return Promise.all(imgs.map(function(img) {
-    if (img.src && /^https?:/i.test(img.src) && !img.crossOrigin) {
-      img.crossOrigin = 'anonymous';
-    }
-    if (img.complete && img.naturalWidth > 0) {
-      return img.decode ? img.decode().catch(function() {}) : Promise.resolve();
-    }
-    return new Promise(function(resolve) {
-      var timer = setTimeout(resolve, 4000);
-      img.onload = function() { clearTimeout(timer); resolve(); };
-      img.onerror = function() { clearTimeout(timer); resolve(); };
-    });
-  }));
-}
-
-async function captureStatementCanvas() {
-  var el = document.getElementById('statementPrintableArea');
-  if (!el) return null;
-
-  var host = document.createElement('div');
-  host.style.position = 'absolute';
-  host.style.left = '-9999px';
-  host.style.top = '0';
-  host.style.width = Math.max(el.offsetWidth || 0, 680) + 'px';
-  host.style.background = '#ffffff';
-  host.style.padding = '0';
-
-  var clone = el.cloneNode(true);
-  clone.style.margin = '0';
-  clone.style.width = '100%';
-  clone.style.lineHeight = '1.65';
-  clone.querySelectorAll('.overflow-x-auto').forEach(function(sc) {
-    sc.style.overflow = 'visible';
-  });
-
-  copyLiveCanvasesToImages(el, clone);
-  host.appendChild(clone);
-  document.body.appendChild(host);
-
-  try {
-    await rasterizeStmtQrTables(clone);
-    await waitStmtImagesReady(clone);
-    return await html2canvas(clone, {
-      scale: 2.5,
-      useCORS: true,
-      backgroundColor: '#ffffff',
-      scrollX: 0,
-      scrollY: 0
-    });
-  } finally {
-    host.remove();
-  }
-}
-async function downloadStatementPNG() {
-  if (!stmtDataCache) return;
-  showToast("កំពុងទាញយករូបភាព...");
-  try {
-    var canvas = await captureStatementCanvas();
-    if (!canvas) return;
-    var blob = await new Promise(function(res) { canvas.toBlob(res, 'image/png'); });
-    canvas.width = 0; canvas.height = 0;
-    if (!blob) throw new Error("មិនអាចបង្កើតរូបភាពបានទេ");
-    var url = URL.createObjectURL(blob);
-    var safeName = String(stmtDataCache.custName || 'Customer').replace(/[\\/:*?"<>|]/g, '-');
-    var a = document.createElement('a');
-    a.download = 'Statement-' + safeName + '.png';
-    a.href = url;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(function() { URL.revokeObjectURL(url); }, 4000);
-    showToast("បានទាញយកកាតគ្រីជោគជ័យ!", "success");
-  } catch (err) {
-    showToast("បរាជ័យទាញយក PNG៖ " + (err.message || err), "error");
-  }
-}
-
-async function shareStatementPNG() {
-  if (!stmtDataCache) return;
-  showToast("កំពុងរៀបចំរូបភាពផ្ញើ Telegram...");
-  try {
-    var canvas = await captureStatementCanvas();
-    if (!canvas) return;
-    var blob = await new Promise(function(res) { canvas.toBlob(res, 'image/png'); });
-    canvas.width = 0; canvas.height = 0;
-    if (!blob) throw new Error("មិនអាចបង្កើតរូបភាពបានទេ");
-
-    var safeName = String(stmtDataCache.custName || 'Customer').replace(/[\\/:*?"<>|]/g, '-');
-    var fname = 'Statement-' + safeName + '.png';
-    var file = new File([blob], fname, { type: 'image/png' });
-
-    if (navigator.canShare && navigator.canShare({ files: [file] })) {
-      try {
-        await navigator.share({ files: [file], title: 'កាតគ្រី KC WATER - ' + stmtDataCache.custName });
-        return;
-      } catch (err) {
-        if (err && err.name === 'AbortError') return;
-      }
-    }
-
-    var url = URL.createObjectURL(blob);
-    var a = document.createElement('a');
-    a.download = fname;
-    a.href = url;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(function() { URL.revokeObjectURL(url); }, 4000);
-    showToast("✓ បានទាញយករូបកាតគ្រី (សូមបើក Telegram រួចជ្រើសរូបនេះផ្ញើជូនភ្ញៀវ)", "success");
-  } catch (err) {
-    showToast("បរាជ័យផ្ញើរូបភាព៖ " + (err.message || err), "error");
-  }
-}
-
-async function printCustomerStatement() {
-  var el = document.getElementById('statementPrintableArea');
-  if (!el) return;
-
-  var mount = document.getElementById('kcPrintMount');
-  if (!mount) {
-    mount = document.createElement('div');
-    mount.id = 'kcPrintMount';
-    document.body.appendChild(mount);
-  }
-  mount.innerHTML = '';
-  var clone = el.cloneNode(true);
-  copyLiveCanvasesToImages(el, clone);
-  mount.appendChild(clone);
-
-  await rasterizeStmtQrTables(mount);
-  await waitStmtImagesReady(mount);
-
-  var cleanup = function() {
-    document.body.classList.remove('kc-printing-statement');
-    mount.innerHTML = '';
-    window.removeEventListener('afterprint', onAfterPrint);
-  };
-  var onAfterPrint = function() {
-    setTimeout(cleanup, 400);
-  };
-
-  window.addEventListener('afterprint', onAfterPrint);
-  document.body.classList.add('kc-printing-statement');
-  setTimeout(function() {
-    window.print();
-    setTimeout(cleanup, 2500);
-  }, 80);
-}
-function downloadStatementPDF() {
-  var res = stmtDataCache;
-  if (!res) return;
-  if (typeof html2pdf !== 'function') {
-    showToast("មុខងារ PDF មិនទាន់ផ្ទុក — កំពុងបើកផ្ទាំងបោះពុម្ព/Save PDF...", "info");
-    window.print();
-    return;
-  }
-
-  showToast("កំពុងរៀបចំឯកសារ PDF A4...");
-
-  var safeEsc = function(s) {
-    return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  };
-
-  var rowsHtml = '';
-  (res.items || []).forEach(function(item, idx) {
-    var dateStr = new Date(item.created_at).toLocaleString('km-KH', { dateStyle: 'short', timeStyle: 'short' });
-    var isUnpaid = (item.status === 'Unpaid');
-    rowsHtml += '<tr style="border-bottom:1px solid #e2e8f0; background:' + (isUnpaid ? '#fff7ed' : '#ffffff') + ';">' +
-      '<td style="padding:5px; text-align:center;">' + (idx + 1) + '</td>' +
-      '<td style="padding:5px; font-size:9.5px; color:#64748b;">' + dateStr + '</td>' +
-      '<td style="padding:5px; font-weight:bold;">' + safeEsc(item.product_name) + '</td>' +
-      '<td style="padding:5px; text-align:center; font-weight:bold;">' + item.qty + '</td>' +
-      '<td style="padding:5px; text-align:right;">' + Number(item.price || 0).toLocaleString() + '</td>' +
-      '<td style="padding:5px; text-align:right; font-weight:bold;">' + Number(item.total || 0).toLocaleString() + ' ៛</td>' +
-      '<td style="padding:5px; text-align:center; font-weight:bold; color:' + (isUnpaid ? '#c2410c' : '#15803d') + ';">' + (isUnpaid ? 'ជំពាក់' : 'បង់រួច') + '</td>' +
-    '</tr>';
-  });
-
-  var payRowsHtml = '';
-  if (res.payments && res.payments.length > 0) {
-    payRowsHtml += '<div style="margin-top:8px; padding:8px; background:#eff6ff; border:1px solid #bfdbfe; border-radius:6px; font-size:10px;">' +
-      '<b style="color:#1e3a8a; display:block; margin-bottom:4px;">ប្រាក់បានបង់សងក្នុងខែនេះ៖</b>';
-    res.payments.forEach(function(p) {
-      payRowsHtml += '<div style="display:flex; justify-content:space-between; margin-bottom:2px;">' +
-        '<span>' + new Date(p.settled_at).toLocaleDateString('km-KH') + ' (' + safeEsc(p.pay_method) + ')</span>' +
-        '<b>-៛ ' + Number(p.paid_khr || 0).toLocaleString() + '</b>' +
-      '</div>';
-    });
-    payRowsHtml += '</div>';
-  }
-
-  var qrHtml = '';
-  var balDue = Math.round(res.finalBalance || 0);
-  if (balDue > 0) {
-    var billCode = 'STMT-' + String(res.ed || '').replace(/[^0-9]/g, '');
-    var dynQr = (typeof kcBuildDynamicKhqr === 'function')
-      ? kcBuildDynamicKhqr(stmtQrCurrency, balDue, billCode, 365)
-      : null;
-    var qrVisual = (dynQr && dynQr.qrDataUrl)
-      ? ('<img src="' + dynQr.qrDataUrl + '" style="width:120px; height:120px; display:block; margin:0 auto;">')
-      : ((dynQr && dynQr.qrTableHtml)
-          ? ('<div style="display:inline-block; background:#fff; padding:4px;">' + dynQr.qrTableHtml + '</div>')
-          : ((typeof storeAbaQrCodeBase64 !== 'undefined' && storeAbaQrCodeBase64)
-              ? ('<img src="' + storeAbaQrCodeBase64 + '" style="width:120px; height:120px; display:block; margin:0 auto;">')
-              : ''));
-    if (qrVisual) {
-      qrHtml = '<div class="pdf-keep" style="margin-top:10px; text-align:center; padding:8px; border:1px solid #cbd5e1; border-radius:8px; background:#f8fafc; break-inside:avoid; page-break-inside:avoid;">' +
-        '<div style="font-weight:bold; font-size:10px; color:#1e3a8a; margin-bottom:4px;">📲 ស្កេន KHQR ដើម្បីទូទាត់បំណុល (' + (dynQr ? dynQr.amountDisplay : ('៛ ' + balDue.toLocaleString())) + ')</div>' +
-        qrVisual +
-      '</div>';
-    }
-  }
-
-  var templateHtml = '<div id="pdf-export-template" style="width:190mm; padding:10px; background:#ffffff; color:#0f172a; font-family:\'Battambang\', sans-serif; font-size:10.5px; line-height:1.5;">' +
-    '<div style="text-align:center; background:#166534; color:#ffffff; padding:12px; border-radius:8px; margin-bottom:10px;">' +
-      '<div style="font-size:15px; font-weight:900;">KC WATER - កាតគ្រីអតិថិជន (STATEMENT)</div>' +
-      '<div style="font-size:11px; font-weight:bold; margin-top:2px;">អតិថិជន៖ ' + safeEsc(res.custName) + '</div>' +
-      '<div style="font-size:9.5px; opacity:0.9;">ចាប់ពីថ្ងៃ៖ ' + safeEsc(res.sd) + ' ដល់ ' + safeEsc(res.ed) + '</div>' +
-    '</div>' +
-    '<div style="padding:8px 10px; background:#fff7ed; border:1px solid #fed7aa; border-radius:6px; display:flex; justify-content:space-between; font-weight:bold; margin-bottom:8px;">' +
-      '<span>បំណុលចាស់ពីមុន (Balance Forward)៖</span><span>៛ ' + Number(res.prevDebt || 0).toLocaleString() + '</span>' +
-    '</div>' +
-    '<table style="width:100%; border-collapse:collapse; font-size:10px;">' +
-      '<thead><tr style="background:#f1f5f9; border-bottom:1.5px solid #cbd5e1;">' +
-        '<th style="padding:5px; text-align:center;">ល.រ</th><th style="padding:5px;">ថ្ងៃ/ម៉ោង</th><th style="padding:5px;">មុខទំនិញ</th><th style="padding:5px; text-align:center;">ចំនួន</th><th style="padding:5px; text-align:right;">តម្លៃរាយ</th><th style="padding:5px; text-align:right;">សរុប</th><th style="padding:5px; text-align:center;">ស្ថានភាព</th>' +
-      '</tr></thead>' +
-      '<tbody>' + (rowsHtml || '<tr><td colspan="7" style="padding:10px; text-align:center; color:#94a3b8;">គ្មានទិន្នន័យ</td></tr>') + '</tbody>' +
-    '</table>' +
-    payRowsHtml +
-    '<div class="pdf-keep" style="margin-top:10px; padding:10px; background:#f0fdf4; border:1px solid #bbf7d0; border-radius:6px; font-weight:bold; break-inside:avoid; page-break-inside:avoid;">' +
-      '<div style="display:flex; justify-content:space-between;"><span>សរុបទំនិញដកថ្មី (+)៖</span><span>៛ ' + Number(res.totalPurchased || 0).toLocaleString() + '</span></div>' +
-      '<div style="display:flex; justify-content:space-between; color:#1d4ed8;"><span>សរុបប្រាក់បានសង (-)៖</span><span>-៛ ' + Number(res.totalPaid || 0).toLocaleString() + '</span></div>' +
-      '<div style="display:flex; justify-content:space-between; font-size:13px; color:#14532d; border-top:1px solid #86efac; padding-top:4px; margin-top:4px;"><span>សរុបបំណុលនៅសល់ (=)៖</span><span>៛ ' + Number(res.finalBalance || 0).toLocaleString() + '</span></div>' +
-    '</div>' +
-    qrHtml +
-  '</div>';
-
-  var renderContainer = document.createElement('div');
-  renderContainer.style.position = 'absolute';
-  renderContainer.style.left = '-9999px';
-  renderContainer.style.top = '0';
-  renderContainer.style.width = '190mm';
-  renderContainer.style.background = '#ffffff';
-  renderContainer.innerHTML = templateHtml;
-  document.body.appendChild(renderContainer);
-
-  var elementToPdf = document.getElementById('pdf-export-template');
-  var safeFileName = String(res.custName || 'Customer').replace(/[\\/:*?"<>|]/g, '-');
-  var opt = {
-    margin: [8, 8, 8, 8],
-    filename: 'KC-Statement-' + safeFileName + '-' + (res.ed || '') + '.pdf',
-    image: { type: 'jpeg', quality: 0.96 },
-    html2canvas: { scale: 2, useCORS: true, scrollX: 0, scrollY: 0, backgroundColor: '#ffffff' },
-    jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
-    pagebreak: { mode: ['css', 'legacy'], avoid: ['tr', '.pdf-keep'] }
-  };
-
-  var pdfImgs = elementToPdf ? Array.prototype.slice.call(elementToPdf.querySelectorAll('img')) : [];
-  Promise.all(pdfImgs.map(function(img) {
-    if (img.decode) {
-      return img.decode().catch(function() {});
-    }
-    return new Promise(function(resolve) {
-      if (img.complete) return resolve();
-      img.onload = resolve;
-      img.onerror = resolve;
-    });
-  })).then(function() {
-    setTimeout(function() {
-      html2pdf().set(opt).from(elementToPdf).save().then(function() {
-        showToast("បានទាញយកឯកសារ PDF A4 ជោគជ័យ!", "success");
-        renderContainer.remove();
-      }).catch(function(err) {
-        showToast("កំហុស PDF៖ " + err.message, "error");
-        renderContainer.remove();
-      });
-    }, 60);
-  });
-}
-// ==========================================
-// 📉 ២. របាយការណ៍បញ្ជីជំពាក់ (ពេញអេក្រង់ PC + ២-៣ ជួរលើ Desktop + សមមាត្រលើទូរស័ព្ទ)
-// ==========================================
-var activeDebtorsTab = 'CUSTOMERS'; // 'CUSTOMERS' ឬ 'DEPOTS'
-
-async function renderDebtorsReportModule() {
-  var area = document.getElementById('contentArea');
-  if (!area) return;
-
-  // 🖥️ ប្រើ w-full max-w-[1600px] ដើម្បីឱ្យពេញអេក្រង់កុំព្យូទ័រស្មើស្អាត
-  area.innerHTML = '<div class="w-full max-w-[1600px] mx-auto space-y-3.5 px-1 sm:px-2">' +
-    // ក្បាលទំព័រ
-    '<div class="bg-white p-3.5 sm:p-4 rounded-2xl border shadow-sm">' +
-      '<h2 class="text-base sm:text-lg font-black text-slate-900 flex items-center gap-2">' +
-        '<i class="fas fa-hand-holding-dollar text-red-600"></i>' +
-        '<span>របាយការណ៍បំណុលជំពាក់ (Debts & Payables)</span>' +
-      '</h2>' +
-      '<p class="text-[11px] text-slate-500 mt-0.5">គ្រប់គ្រងបំណុលម៉ូយជំពាក់យើង & បំណុលយើងជំពាក់ដេប៉ូដៃគូ</p>' +
-    '</div>' +
-
-    // របារប្តូរផ្ទាំង ២ (Tabs: ម៉ូយជំពាក់យើង vs យើងជំពាក់ដេប៉ូ)
-    '<div class="flex bg-white p-1 rounded-2xl border shadow-xs gap-1.5 text-xs font-bold">' +
-      '<button type="button" id="tabBtnDebtorCust" onclick="switchDebtorsTab(\'CUSTOMERS\')" class="flex-1 py-2 sm:py-2.5 rounded-xl transition flex items-center justify-center gap-1.5 bg-red-600 text-white shadow">' +
-        '<i class="fas fa-users text-sm"></i> ១. ម៉ូយជំពាក់យើង (Receivables)' +
-      '</button>' +
-      '<button type="button" id="tabBtnDebtorDepot" onclick="switchDebtorsTab(\'DEPOTS\')" class="flex-1 py-2 sm:py-2.5 rounded-xl transition flex items-center justify-center gap-1.5 bg-slate-100 text-slate-600 hover:bg-slate-200">' +
-        '<i class="fas fa-shop-lock text-sm text-rose-600"></i> ២. យើងជំពាក់ដេប៉ូ (Payables)' +
-      '</button>' +
-    '</div>' +
-
-    // ផ្នែកទី ១៖ ម៉ូយជំពាក់យើង (Customers Debt Section)
-    '<div id="secDebtorsCustomers" class="space-y-3.5">' +
-      '<div class="card border-t-4 border-red-600 shadow-xl p-4 sm:p-5 mb-0 space-y-2.5 bg-white">' +
-        '<div class="bg-red-50 p-3 rounded-2xl border border-red-200 text-center">' +
-          '<div class="text-[10px] sm:text-[11px] font-bold text-red-700 uppercase mb-0.5">ទឹកប្រាក់ដែលម៉ូយជំពាក់រោងចក្រសរុប</div>' +
-          '<div id="debtorsGrandTotalText" class="text-lg sm:text-xl font-black text-red-800">0 ៛</div>' +
-        '</div>' +
-        '<div class="relative">' +
-          '<input type="text" id="debtorSearchInp" onkeyup="filterDebtorsCards()" placeholder="🔍 វាយឈ្មោះម៉ូយដើម្បីស្វែងរកភ្លាមៗ..." class="font-bold border p-2.5 pl-9 rounded-xl w-full text-xs outline-none focus:border-red-500 bg-slate-50 focus:bg-white shadow-2xs">' +
-          '<i class="fas fa-search absolute left-3 top-3.5 text-gray-400 text-xs pointer-events-none"></i>' +
-        '</div>' +
-      '</div>' +
-      // 📱 រៀបជាក្រឡាចត្រង្គ ២-៣ ជួរលើ PC ធំ និង ១ ជួរលើទូរស័ព្ទ
-      '<div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5 sm:gap-3" id="debtorsCardsContainer">' +
-        '<div class="col-span-full card text-center py-8 italic text-slate-400 text-xs bg-white"><i class="fas fa-spinner fa-spin mr-1"></i> កំពុងទាញទិន្នន័យ...</div>' +
-      '</div>' +
-    '</div>' +
-
-    // ផ្នែកទី ២៖ យើងជំពាក់ដេប៉ូដៃគូ (Partner Depots Debt Section)
-    '<div id="secDebtorsDepots" class="space-y-3.5 hidden">' +
-      '<div class="card border-t-4 border-rose-600 shadow-xl p-4 sm:p-5 mb-0 space-y-2.5 bg-white">' +
-        '<div class="bg-rose-50 p-3 rounded-2xl border border-rose-200 text-center">' +
-          '<div class="text-[10px] sm:text-[11px] font-bold text-rose-800 uppercase mb-0.5">ថ្លៃដើមដែលយើងត្រូវទូទាត់សងដេប៉ូដៃគូសរុប</div>' +
-          '<div id="depotDebtsGrandTotalText" class="text-lg sm:text-xl font-black text-rose-800">0 ៛</div>' +
-        '</div>' +
-        '<p class="text-[10.5px] text-slate-500 italic text-center">*គណនាពីទំនិញដែលបានដកពីដេប៉ូនានាដោយ «កត់ជំពាក់» ដែលមិនទាន់បានទូទាត់សង</p>' +
-      '</div>' +
-      // 📱 រៀបជាក្រឡាចត្រង្គ ២-៣ ជួរលើ PC ធំ
-      '<div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5 sm:gap-3" id="depotDebtsCardsContainer">' +
-        '<div class="col-span-full card text-center py-8 italic text-slate-400 text-xs bg-white"><i class="fas fa-spinner fa-spin mr-1"></i> កំពុងគណនាបំណុលដេប៉ូ...</div>' +
-      '</div>' +
-    '</div>' +
-
-  '</div>';
-
-  await fetchDebtorsListFromSupabase();
-}
-
-function switchDebtorsTab(tab) {
-  activeDebtorsTab = tab;
-  var btnCust = document.getElementById('tabBtnDebtorCust');
-  var btnDepot = document.getElementById('tabBtnDebtorDepot');
-  var secCust = document.getElementById('secDebtorsCustomers');
-  var secDepot = document.getElementById('secDebtorsDepots');
-
-  if (!btnCust || !btnDepot || !secCust || !secDepot) return;
-
-  if (tab === 'CUSTOMERS') {
-    btnCust.className = "flex-1 py-2.5 rounded-xl transition flex items-center justify-center gap-1.5 bg-red-600 text-white shadow";
-    btnDepot.className = "flex-1 py-2.5 rounded-xl transition flex items-center justify-center gap-1.5 bg-slate-100 text-slate-600 hover:bg-slate-200";
-    secCust.classList.remove('hidden');
-    secDepot.classList.add('hidden');
-    fetchDebtorsListFromSupabase();
-  } else {
-    btnDepot.className = "flex-1 py-2.5 rounded-xl transition flex items-center justify-center gap-1.5 bg-rose-600 text-white shadow";
-    btnCust.className = "flex-1 py-2.5 rounded-xl transition flex items-center justify-center gap-1.5 bg-slate-100 text-slate-600 hover:bg-slate-200";
-    secDepot.classList.remove('hidden');
-    secCust.classList.add('hidden');
-    if (typeof fetchPartnerDepotDebts === 'function') {
-      fetchPartnerDepotDebts();
-    }
-  }
-}
-
-async function fetchDebtorsListFromSupabase() {
-  try {
-    const [unpaidRes, settleRes] = await Promise.all([
-      supabaseClient.from('transactions').select('customer_name, total, paid_khr').eq('status', 'Unpaid'),
-      supabaseClient.from('settlements').select('id, customer_name, balance_khr').order('id', { ascending: false })
-    ]);
-
-    var unpaids = unpaidRes.data || [];
-    var settles = settleRes.data || [];
-    var map = {};
-
-    // ១. បូកជើងទឹកដកថ្មីដែលមិនទាន់ទូទាត់ (រួមទាំង Walk-in & ភ្ញៀវនៅកន្លែងមានឈ្មោះ ដោយដកប្រាក់បង់មុនចេញ)
-    unpaids.forEach(function(u) {
-      var c = (u.customer_name || "").trim();
-      if (c) {
-        var tot = parseFloat(u.total || 0);
-        var paidPart = parseFloat(u.paid_khr || 0);
-        var remainUnpaid = Math.max(0, tot - paidPart);
-        if (remainUnpaid > 0) {
-          map[c] = (map[c] || 0) + remainUnpaid;
-        }
-      }
-    });
-
-    // ២. បូកបន្ថែមបំណុលចាស់នៅសល់ចុងក្រោយបំផុតរបស់ម៉ូយម្នាក់ៗ (balance_khr)
-    var latestSeen = {};
-    settles.forEach(function(s) {
-      var c = (s.customer_name || "").trim();
-      if (c && !latestSeen[c]) {
-        latestSeen[c] = true;
-        var oldBal = parseFloat(s.balance_khr || 0);
-        if (oldBal > 0) {
-          map[c] = (map[c] || 0) + oldBal;
-        }
-      }
-    });;
-
-    var grandTotal = 0;
-    allDebtorsCache = [];
-    for (var k in map) {
-      if (map[k] > 0) {
-        allDebtorsCache.push({ name: k, total: map[k] });
-        grandTotal += map[k];
-      }
-    }
-    allDebtorsCache.sort((a, b) => b.total - a.total);
-
-    var grandEl = document.getElementById('debtorsGrandTotalText');
-    if (grandEl) grandEl.innerText = '៛ ' + grandTotal.toLocaleString();
-    renderDebtorsCardsUI(allDebtorsCache);
+      })
+      // ២. ស្ទាក់ចាប់សំណើបង់ប្រាក់ពីម៉ូយ (pending_payments) ➔ លោតកណ្តឹងភ្លាម
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'pending_payments' }, function(payload) {
+        if (typeof updateNotificationCenterBadge === 'function') updateNotificationCenterBadge();
+        if (typeof checkAdminPendingPayments === 'function') checkAdminPendingPayments();
+      })
+      .subscribe();
   } catch(e) {
-    console.error("Fetch debtors error:", e);
+    console.warn("Realtime listener error:", e);
   }
 }
 
-function renderDebtorsCardsUI(list) {
-  var container = document.getElementById('debtorsCardsContainer');
-  if (!container) return;
-
-  if (list.length === 0) {
-    container.innerHTML = '<div class="card p-8 text-center text-green-700 font-bold bg-green-50 border border-green-200"><i class="fas fa-check-circle text-2xl mb-2 block"></i> អបអរសាទរ! បច្ចុប្បន្នគ្មានម៉ូយណាជំពាក់ប្រាក់ឡើយ</div>';
-    return;
+// 🔄 Polling Auto-Sync ស្ងាត់ៗរៀងរាល់ ១៥ វិនាទីម្តង
+setInterval(function() {
+  checkPendingOnlineOrdersBadge();
+  if (currentUser && currentUser.type === 'CompanyDriver') {
+    var driverContainer = document.getElementById('driverOrdersContainer');
+    if (driverContainer) {
+      renderCompanyDeliveriesModule(true); // Silent update!
+    }
   }
-
-  var html = '';
-  list.forEach(function(d) {
-    var safeName = String(d.name || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
-    html += '<div class="card p-4 shadow-md border-l-4 border-red-500 flex justify-between items-center gap-2 mb-0 hover:shadow-lg transition">' +
-      '<div class="min-w-0">' +
-        '<b class="text-sm font-extrabold text-gray-800 flex items-center gap-1.5 truncate"><i class="fas fa-user-circle text-red-500 shrink-0"></i> ' + d.name + '</b>' +
-        '<div class="text-xs font-black text-red-700 mt-1">៛ ' + d.total.toLocaleString() + '</div>' +
-      '</div>' +
-      '<div class="flex items-center gap-1.5 shrink-0">' +
-        '<button onclick="goToStatementFromDebtorReport(\'' + safeName + '\')" class="px-2.5 py-2 bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 rounded-xl font-bold text-xs shadow-2xs active:scale-95 transition flex items-center gap-1" title="ចេញវិក្កយបត្រ & QR ទារបំណុល"><i class="fas fa-qrcode text-blue-600"></i> QR/វិក្កយបត្រ</button>' +
-        '<button onclick="goToSettleCustomerFromReport(\'' + safeName + '\')" class="px-3 py-2 bg-green-600 hover:bg-green-700 text-white rounded-xl font-bold text-xs shadow active:scale-95 transition flex items-center gap-1"><i class="fas fa-calculator"></i> ទូទាត់</button>' +
-      '</div>' +
-    '</div>';
-  });
-  container.innerHTML = html;
-}
-
-function filterDebtorsCards() {
-  var q = (document.getElementById('debtorSearchInp').value || "").toLowerCase().trim();
-  var filtered = allDebtorsCache.filter(function(d){ return d.name.toLowerCase().indexOf(q) !== -1; });
-  renderDebtorsCardsUI(filtered);
-}
-
-function goToSettleCustomerFromReport(name) {
-  loadModule('Settlement');
-  setTimeout(function() {
-    selectCustomerForSettlement(name);
-  }, 350);
-}
-
-function goToStatementFromDebtorReport(name) {
-  loadModule('MonthlyRep');
-  setTimeout(function() {
-    if (typeof switchRepTab === 'function') switchRepTab('customer');
-    var inp = document.getElementById('custSearchInp');
-    var sel = document.getElementById('custSelectDropdown');
-    if (inp) inp.value = name;
-    if (sel) sel.value = name;
-    if (typeof fetchFullStatementFromSupabase === 'function') fetchFullStatementFromSupabase();
-  }, 150);
-}
+}, 15000);
 
 // ==========================================
-// 📦 ៣. របាយការណ៍ស្តុក & ដើមទុន (ពេញអេក្រង់ PC + សមមាត្រលើទូរស័ព្ទ)
+// 📦 ២. ផ្ទាំង POPUP ពិនិត្យការកុម្ម៉ង់របស់ ADMIN
 // ==========================================
-async function renderStockRepModule() {
-  var area = document.getElementById('contentArea');
-  if (!area) return;
-
-  // 🖥️ ប្រើ w-full max-w-[1600px] ដើម្បីឱ្យពេញអេក្រង់កុំព្យូទ័រស្មើស្អាត
-  area.innerHTML = '<div class="w-full max-w-[1600px] mx-auto space-y-3.5 px-1 sm:px-2">' +
-    // ក្បាលទំព័រ
-    '<div class="bg-white p-3.5 sm:p-4 rounded-2xl border shadow-sm">' +
-      '<h2 class="text-base sm:text-lg font-black text-green-900 flex items-center gap-2">' +
-        '<i class="fas fa-boxes-stacked text-green-600"></i>' +
-        '<span>របាយការណ៍ស្តុក និងដើមទុនក្នុងឃ្លាំង (Stock Report)</span>' +
-      '</h2>' +
-      '<p class="text-[11px] text-gray-500 mt-0.5">តាមដានដើមទុនសរុប និងចលនាស្តុក Realtime</p>' +
-    '</div>' +
-
-    // កាតសង្ខេប ២
-    '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">' +
-      '<div class="dash-card border-l-4 border-blue-600 p-3.5 bg-white rounded-2xl">' +
-        '<div class="text-gray-500 text-[10px] sm:text-xs font-bold uppercase">តម្លៃដើមទុនក្នុងស្តុកសរុប</div>' +
-        '<div id="repStockValuation" class="mt-1 font-black text-blue-900 text-base sm:text-lg">0 ៛</div>' +
-      '</div>' +
-      '<div class="dash-card border-l-4 border-orange-500 p-3.5 bg-white rounded-2xl">' +
-        '<div class="text-gray-500 text-[10px] sm:text-xs font-bold uppercase">ទំនិញជិតអស់ស្តុក</div>' +
-        '<div id="repStockAlertCount" class="mt-1 font-black text-orange-700 text-base sm:text-lg">0 មុខ</div>' +
-      '</div>' +
-    '</div>' +
-
-    // តារាងស្តុកពេញទទឹងអេក្រង់ (Full Width Table)
-    '<div class="card p-0 overflow-x-auto max-h-[550px] overflow-y-auto shadow-xl rounded-2xl border border-gray-200 bg-white">' +
-      '<table class="w-full text-left text-xs border-collapse">' +
-        '<thead class="sticky top-0 bg-gray-100 text-gray-700 font-bold border-b z-10 shadow-xs">' +
-          '<tr>' +
-            '<th class="p-2.5 sm:p-3 text-center w-14">រូប</th>' +
-            '<th class="p-2.5 sm:p-3">ឈ្មោះទំនិញ</th>' +
-            '<th class="p-2.5 sm:p-3 text-right">ថ្លៃដើមទិញចូល</th>' +
-            '<th class="p-2.5 sm:p-3 text-center">សល់ក្នុងស្តុក</th>' +
-            '<th class="p-2.5 sm:p-3 text-right">ដើមទុនសរុប</th>' +
-            '<th class="p-2.5 sm:p-3 text-center w-24">ស្ថានភាព</th>' +
-          '</tr>' +
-        '</thead>' +
-        '<tbody id="stockRepTableBody"></tbody>' +
-      '</table>' +
-    '</div>' +
-  '</div>';
-
-  await loadStockRepDataFromSupabase();
-}
-
-// 📦 មុខងារគណនារបាយការណ៍ស្តុក & ដើមទុន (គណនាបំប្លែងថ្លៃដើមទិញចូល ฿ និង $ ចេញជាលុយខ្មែរ ៛ ត្រឹមត្រូវ ១០០%)
-async function loadStockRepDataFromSupabase() {
-  try {
-    const { data: prods } = await supabaseClient.from('products').select('*');
-    if (!prods) return;
-
-    var rateUSD = (typeof exchangeRateUSD !== 'undefined') ? exchangeRateUSD : 4100;
-    var rateTHB = (typeof exchangeRateTHB !== 'undefined') ? exchangeRateTHB : 115;
-
-    var totalValuationKhr = 0;
-    var alertCount = 0;
-    var tbody = document.getElementById('stockRepTableBody');
-    var html = '';
-
-    prods.forEach(function(p) {
-      var rawCost = parseFloat(p.cost || 0);
-      var stock = parseFloat(p.stock || 0);
-      var min = parseFloat(p.min_stock || 5);
-      var curr = (p.currency || 'KHR').toUpperCase();
-
-      // 🪙 គណនាថ្លៃដើមទិញចូលចេញជាលុយខ្មែរ (៛) តាមអត្រាប្តូរប្រាក់ជាក់ស្តែង
-      var costKhr = rawCost;
-      var costDisplay = '-';
-
-      if (rawCost > 0) {
-        if (curr === 'USD') {
-          costKhr = Math.round(rawCost * rateUSD);
-          costDisplay = '$ ' + rawCost.toFixed(2) + ' <small class="text-emerald-700 font-bold block">(≈ ៛ ' + costKhr.toLocaleString() + ')</small>';
-        } else if (curr === 'THB') {
-          costKhr = Math.round(rawCost * rateTHB);
-          costDisplay = '฿ ' + rawCost.toLocaleString() + ' <small class="text-amber-800 font-bold block">(≈ ៛ ' + costKhr.toLocaleString() + ')</small>';
-        } else {
-          costKhr = Math.round(rawCost);
-          costDisplay = '៛ ' + costKhr.toLocaleString();
-        }
-      }
-
-      // គណនាដើមទុនស្តុកសរុបជាប្រាក់រៀល (៛)
-      var lineValuationKhr = (p.type === 'ទិញគេ') ? (costKhr * stock) : 0;
-      totalValuationKhr += lineValuationKhr;
-
-      var isLow = (stock <= min);
-      if (isLow && p.type === 'ទិញគេ') alertCount++;
-
-      var statusBadge = (p.type === 'ផលិតឯង') ? 
-        '<span class="px-2 py-0.5 rounded-full text-[10px] bg-blue-100 text-blue-800 font-bold">ផលិតឯង</span>' : 
-        (isLow ? 
-          '<span class="px-2 py-0.5 rounded-full text-[10px] bg-red-100 text-red-700 font-bold animate-pulse">ជិតអស់</span>' : 
-          '<span class="px-2 py-0.5 rounded-full text-[10px] bg-green-100 text-green-700 font-bold">គ្រប់គ្រាន់</span>');
-
-      html += '<tr class="border-b hover:bg-gray-50">' +
-        '<td class="p-2.5"><img src="' + (p.img || 'https://cdn-icons-png.flaticon.com/512/3100/3100566.png') + '" class="w-8 h-8 object-contain rounded border"></td>' +
-        '<td class="p-2.5 font-bold text-gray-800">' + p.name + '<br><span class="text-[9px] text-gray-400 font-normal">' + p.type + ' | ' + curr + '</span></td>' +
-        '<td class="p-2.5 text-right text-xs leading-tight">' + costDisplay + '</td>' +
-        '<td class="p-2.5 text-center font-black ' + (isLow ? 'text-red-600' : 'text-blue-800') + '">' + stock + '</td>' +
-        '<td class="p-2.5 text-right font-black text-green-700 text-xs">' + (lineValuationKhr > 0 ? ('៛ ' + lineValuationKhr.toLocaleString()) : '-') + '</td>' +
-        '<td class="p-2.5 text-center">' + statusBadge + '</td>' +
-      '</tr>';
-    });
-
-    // បង្ហាញដើមទុនសរុបជាប្រាក់រៀលខ្មែរ (៛) ត្រឹមត្រូវ ១០០%
-    var valEl = document.getElementById('repStockValuation');
-    var alertEl = document.getElementById('repStockAlertCount');
-
-    if (valEl) valEl.innerText = '៛ ' + Math.round(totalValuationKhr).toLocaleString();
-    if (alertEl) alertEl.innerText = alertCount + ' មុខទំនិញ';
-    if (tbody) tbody.innerHTML = html || '<tr><td colspan="6" class="p-4 text-center text-gray-400 italic">គ្មានទំនិញក្នុងស្តុកឡើយ</td></tr>';
-
-  } catch(e) {
-    console.error("Stock rep error:", e);
-  }
-}
-
-// ==========================================================================
-// 🏬 មុខងារគ្រប់គ្រងបំណុលជំពាក់ដេប៉ូដៃគូ (កាត់បំណុលតាំងពី Departed & Telegram រាយមុខទំនិញ)
-// ==========================================================================
-var cachedDepotDebtsBreakdown = {};
-
-// 📥 ១. ទាញយក និងគណនាបំណុលដេប៉ូ (កាត់តាំងពី Departed ឬ Delivered)
-async function fetchPartnerDepotDebts() {
-  var container = document.getElementById('depotDebtsCardsContainer');
-  var grandTotalEl = document.getElementById('depotDebtsGrandTotalText');
-  if (!container) return;
-
-  container.innerHTML = '<div class="card text-center py-8 italic text-slate-400 text-xs bg-white"><i class="fas fa-spinner fa-spin mr-1 text-rose-600"></i> កំពុងគណនាបំណុលជំពាក់ដេប៉ូដៃគូ...</div>';
-
-  try {
-    if (typeof loadDepotsFromSupabase === 'function') {
-      await loadDepotsFromSupabase();
-    }
-    if (!allProducts || allProducts.length === 0) {
-      const { data: prods } = await supabaseClient.from('products').select('*');
-      if (prods) allProducts = prods;
-    }
-
-    const { data: depotSettings } = await supabaseClient
-      .from('settings')
-      .select('key, value')
-      .like('key', 'DEPOT_%');
-
-    var prodDepotMap = {};
-    (depotSettings || []).forEach(function(r) {
-      prodDepotMap[r.key.replace('DEPOT_', '')] = r.value;
-    });
-
-    // ⚡ កាត់ចូលបំណុលដេប៉ូតាំងពីពេលអ្នកដឹកចុច «ចេញដំណើរ (Departed)» ឬ «ដឹកដល់ (Delivered)»
-    const { data: activeOrders, error: ordErr } = await supabaseClient
-      .from('orders')
-      .select('order_id, items, customer_name, created_at, status')
-      .in('status', ['Departed', 'Delivered', 'EnRoute']);
-
-    if (ordErr) throw ordErr;
-
-    const { data: depotExpenses, error: expErr } = await supabaseClient
-      .from('expenses')
-      .select('amount, note, currency, created_at')
-      .eq('category', 'ទូទាត់ថ្លៃដើមដេប៉ូដៃគូ');
-
-    if (expErr) throw expErr;
-
-    var rateUSD = (typeof exchangeRateUSD !== 'undefined') ? exchangeRateUSD : 4100;
-    var rateTHB = (typeof exchangeRateTHB !== 'undefined') ? exchangeRateTHB : 115;
-
-    cachedDepotDebtsBreakdown = {};
-
-    (activeOrders || []).forEach(function(ord) {
-      var itemParts = String(ord.items || '').split(',');
-      itemParts.forEach(function(partStr) {
-        var str = partStr.trim();
-        if (!str) return;
-
-        var m = str.match(/^(.*)\s+x\s*(\d+(?:\.\d+)?)$/i);
-        var rawName = m ? m[1].trim() : str;
-        var qty = m ? parseFloat(m[2].trim() || 1) : 1;
-        if (isNaN(qty) || qty <= 0) qty = 1;
-
-        var cleanName = rawName
-          .replace(/🎁\s*\[Free\]/gi, '')
-          .replace(/\[Free\]/gi, '')
-          .replace(/\[កាដូថែម Free\]/gi, '')
-          .replace(/🛢️/gi, '')
-          .trim();
-
-        var matchedProd = (allProducts || []).find(function(p) {
-          return p.name.trim().toLowerCase() === cleanName.toLowerCase();
-        });
-
-        if (matchedProd) {
-          var depotId = prodDepotMap[matchedProd.id] || 'DEPOT_KC';
-          var depotObj = (activePartnerDepots || []).find(d => d.id === depotId);
-
-          if (depotObj && !depotObj.isInternal && depotObj.payTerms === 'CREDIT') {
-            var rawCost = parseFloat(matchedProd.cost || 0);
-            var costCurr = (matchedProd.currency || 'KHR').toUpperCase();
-            var costKhr = rawCost;
-            if (costCurr === 'USD') costKhr = Math.round(rawCost * rateUSD);
-            else if (costCurr === 'THB') costKhr = Math.round(rawCost * rateTHB);
-
-            var lineCost = costKhr * qty;
-
-            if (!cachedDepotDebtsBreakdown[depotId]) {
-              cachedDepotDebtsBreakdown[depotId] = {
-                depot: depotObj,
-                items: [],
-                totalSourced: 0,
-                totalPaid: 0,
-                netDebt: 0
-              };
-            }
-
-            // 🔒 មិនរក្សាទុកឈ្មោះភ្ញៀវឡើយ ដើម្បីរក្សាការសម្ងាត់
-            cachedDepotDebtsBreakdown[depotId].items.push({
-              orderId: ord.order_id,
-              productName: cleanName,
-              qty: qty,
-              costKhr: lineCost,
-              date: ord.created_at
-            });
-            cachedDepotDebtsBreakdown[depotId].totalSourced += lineCost;
-          }
-        }
-      });
-    });
-
-    (depotExpenses || []).forEach(function(e) {
-      var noteText = e.note || '';
-      for (var dId in cachedDepotDebtsBreakdown) {
-        if (noteText.includes(dId) || noteText.includes(cachedDepotDebtsBreakdown[dId].depot.name)) {
-          var amt = parseFloat(e.amount || 0);
-          if (e.currency === 'USD') amt = Math.round(amt * rateUSD);
-          else if (e.currency === 'THB') amt = Math.round(amt * rateTHB);
-          cachedDepotDebtsBreakdown[dId].totalPaid += amt;
-        }
-      }
-    });
-
-    var grandTotalDepotDebt = 0;
-    var listForUI = [];
-
-    for (var dKey in cachedDepotDebtsBreakdown) {
-      var info = cachedDepotDebtsBreakdown[dKey];
-      var remaining = Math.max(0, info.totalSourced - info.totalPaid);
-      info.netDebt = remaining;
-      grandTotalDepotDebt += remaining;
-
-      if (remaining > 0) {
-        listForUI.push(info);
-      }
-    }
-
-    if (grandTotalEl) {
-      grandTotalEl.innerText = '៛ ' + grandTotalDepotDebt.toLocaleString();
-    }
-
-    renderDepotDebtsCardsUI(listForUI);
-
-  } catch(err) {
-    container.innerHTML = '<div class="p-4 text-center text-red-500 font-bold text-xs bg-white">កំហុសគណនាបំណុលដេប៉ូ៖ ' + err.message + '</div>';
-  }
-}
-
-// 📋 ២. បង្ហាញកាតដេប៉ូ និងភ្ជាប់ប៊ូតុង Telegram ផ្ទៀងផ្ទាត់
-function renderDepotDebtsCardsUI(list) {
-  var container = document.getElementById('depotDebtsCardsContainer');
-  if (!container) return;
-
-  if (list.length === 0) {
-    container.innerHTML = '<div class="card p-8 text-center text-emerald-700 font-bold bg-emerald-50 border border-emerald-200 rounded-3xl space-y-2 col-span-full">' +
-      '<div class="w-14 h-14 mx-auto rounded-2xl bg-emerald-100 text-emerald-600 flex items-center justify-center text-2xl shadow-inner"><i class="fas fa-circle-check"></i></div>' +
-      '<b class="text-slate-800 text-sm block">អបអរសាទរ! យើងគ្មានជំពាក់ប្រាក់ថ្លៃដើមដេប៉ូដៃគូណាមួយឡើយ</b>' +
-      '<p class="text-xs text-slate-400">រាល់ទំនិញដែលដកជំពាក់ពីដេប៉ូនានា ត្រូវបានទូទាត់សងរួចរាល់ទាំងអស់។</p>' +
-    '</div>';
-    return;
-  }
-
-  var html = '';
-  list.forEach(function(info) {
-    var d = info.depot;
-    var cleanPhone = String(d.phone || '').replace(/[^0-9]/g, '');
-    var safeDepotName = String(d.name || '').replace(/'/g, "\\'");
-
-    html += '<div class="card p-4 shadow-md border-l-4 border-rose-500 bg-white rounded-2xl space-y-3 mb-0 hover:shadow-lg transition">' +
-      '<div class="flex justify-between items-start border-b border-slate-100 pb-2.5">' +
-        '<div>' +
-          '<b class="text-sm font-black text-slate-900 flex items-center gap-1.5"><i class="fas fa-shop-lock text-rose-600"></i> ' + d.name + '</b>' +
-          '<div class="text-[10px] text-slate-500 font-bold mt-0.5">' +
-            (d.phone ? ('📞 ' + d.phone) : '') +
-            (d.location ? (' | 📍 ' + d.location) : '') +
+function injectOnlineOrdersAdminModal() {
+  if (document.getElementById('onlineOrdersAdminModal')) return;
+  var html = '<div id="onlineOrdersAdminModal" class="fixed inset-0 z-[6000] flex items-center justify-center p-3 sm:p-4 hidden">' +
+    '<div class="absolute inset-0 bg-black/60 backdrop-blur-xs" onclick="closeOnlineOrdersModal()"></div>' +
+    '<div class="bg-white rounded-3xl shadow-2xl z-10 w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden relative">' +
+      '<div class="p-4 border-b flex justify-between items-center bg-amber-50/80">' +
+        '<div class="flex items-center gap-2">' +
+          '<div class="w-9 h-9 rounded-xl bg-amber-100 text-amber-900 flex items-center justify-center text-base shadow-xs">' +
+            '<i class="fas fa-truck-fast"></i>' +
+          '</div>' +
+          '<div>' +
+            '<h3 class="font-black text-amber-950 text-sm sm:text-base leading-none">បញ្ជីការកុម្ម៉ង់ទឹក Online តាមផ្ទះ</h3>' +
+            '<p class="text-[10px] text-amber-800 font-bold mt-0.5">ក្រុងប៉ោយប៉ែត (Poipet Delivery - Supabase)</p>' +
           '</div>' +
         '</div>' +
-        '<div class="text-right">' +
-          '<span class="text-[10px] font-bold text-slate-400 block uppercase">បំណុលត្រូវសង</span>' +
-          '<b class="text-base sm:text-lg font-black text-rose-700">៛ ' + info.netDebt.toLocaleString() + '</b>' +
+        '<button type="button" onclick="closeOnlineOrdersModal()" class="w-8 h-8 rounded-full bg-white text-gray-400 hover:text-gray-700 text-lg font-bold flex items-center justify-center shadow-xs">&times;</button>' +
+      '</div>' +
+      '<div id="onlineOrdersAdminListContainer" class="p-4 overflow-y-auto space-y-3 flex-1">' +
+        '<div class="text-center py-8 text-gray-400 italic text-xs"><i class="fas fa-spinner fa-spin mr-1.5 text-amber-600"></i> កំពុងទាញយកបញ្ជីកុម្ម៉ង់...</div>' +
+      '</div>' +
+      '<div class="p-3 bg-gray-50 border-t flex justify-between items-center text-xs">' +
+        '<button type="button" onclick="openOnlineOrdersModal()" class="px-3 py-1.5 bg-white border border-gray-200 rounded-xl font-bold text-gray-700 hover:bg-gray-100 shadow-2xs flex items-center gap-1 active:scale-95 transition"><i class="fas fa-sync-alt text-xs"></i> Refresh</button>' +
+        '<button type="button" onclick="closeOnlineOrdersModal()" class="px-4 py-1.5 bg-gray-200 hover:bg-gray-300 rounded-xl font-bold text-gray-700 active:scale-95 transition">បិទ</button>' +
+      '</div>' +
+    '</div>' +
+  '</div>';
+  document.body.insertAdjacentHTML('beforeend', html);
+}
+
+// ==========================================
+// 📦 ផ្ទាំង ADMIN ONLINE ORDERS (ប្រើម៉ោងកម្ពុជា UTC+7 មិនឱ្យបាត់ Order ដឹកដល់ថ្ងៃនេះឡើយ)
+// ==========================================
+async function openOnlineOrdersModal() {
+  injectOnlineOrdersAdminModal();
+  var modal = document.getElementById('onlineOrdersAdminModal');
+  var container = document.getElementById('onlineOrdersAdminListContainer');
+  var isAlreadyOpen = (modal && !modal.classList.contains('hidden'));
+
+  if (modal) modal.classList.remove('hidden');
+  if (container && !isAlreadyOpen) {
+    container.innerHTML = '<div class="text-center py-8 text-gray-400 italic text-xs"><i class="fas fa-spinner fa-spin mr-1.5 text-amber-600"></i> កំពុងទាញយកបញ្ជីកុម្ម៉ង់...</div>';
+  }
+
+  try {
+    if ((!allCustomers || allCustomers.length === 0) && currentUser && currentUser.sessionToken) {
+      const { data: custs } = await supabaseClient
+        .rpc('get_pos_users_public', { p_token: currentUser.sessionToken });
+      if (custs) allCustomers = custs;
+    }
+
+    var todayStr = getCambodiaToday();
+    var todayQueryStart = todayStr + 'T00:00:00+07:00';
+
+    const [activeRes, deliveredRes] = await Promise.all([
+      supabaseClient
+        .from('orders')
+        .select('*')
+        .in('status', ['Pending', 'Assigned', 'Departed'])
+        .order('created_at', { ascending: false }),
+      supabaseClient
+        .from('orders')
+        .select('*')
+        .eq('status', 'Delivered')
+        .gte('created_at', todayQueryStart)
+        .order('created_at', { ascending: false })
+    ]);
+
+    if (activeRes.error) throw activeRes.error;
+    if (deliveredRes.error) throw deliveredRes.error;
+
+    var activeEl = document.activeElement;
+    if (isAlreadyOpen && activeEl && activeEl.id && activeEl.id.indexOf('driver_sel_') === 0) {
+      return;
+    }
+
+    adminOnlineOrdersCache = (activeRes.data || []).concat(deliveredRes.data || []);
+    renderAdminOnlineOrdersUI();
+
+  } catch(err) {
+    if (container && !isAlreadyOpen) {
+      container.innerHTML = '<div class="p-4 text-center text-red-500 font-bold text-xs">កំហុស៖ ' + escapeHtml(err.message) + '</div>';
+    }
+  }
+}
+
+function switchAdminOnlineTab(tab) {
+  activeAdminOnlineTab = tab;
+  renderAdminOnlineOrdersUI();
+}
+
+// ==========================================================================
+// 🧠 មុខងារជំនួយបំបែកព័ត៌មានទីតាំង (GPS, ម៉ោងដឹក, អគារ និងចំណាំផ្ទះ)
+// ==========================================================================
+function parseOrderLocationDetails(raw) {
+  if (!raw) return { mapUrl: '', timeText: '', buildingText: '', noteText: '' };
+  var str = String(raw).trim();
+
+  // ១. ស្រង់យកតែ Link ផែនទី Google Maps សុទ្ធ
+  var mapMatch = str.match(/https?:\/\/[^\s|\[\]]+/);
+  var mapUrl = mapMatch ? mapMatch[0] : '';
+
+  // លុប Link ចេញសិនដើម្បីងាយស្រួលញែកផ្នែកផ្សេងៗ
+  var workingStr = mapUrl ? str.replace(mapUrl, '').trim() : str;
+  if (workingStr.startsWith('|')) workingStr = workingStr.substring(1).trim();
+
+  var timeText = '';
+  var buildingText = '';
+
+  // ២. ស្រង់យកទិន្នន័យក្នុងវង់ក្រចក [...] (ម៉ោង & ប្រភេទអគារ)
+  var bracketMatches = workingStr.match(/\[(.*?)\]/g) || [];
+  bracketMatches.forEach(function(b) {
+    var content = b.replace(/^\[/, '').replace(/\]$/, '').trim();
+    if (content.includes('⚡') || content.includes('⏰') || content.includes('ដឹកភ្លាម') || content.includes('វេនដឹក') || content.includes('ម៉ោង')) {
+      timeText = content;
+    } else if (content.includes('🏠') || content.includes('🏢') || content.includes('ជាន់') || content.includes('ផ្ទាល់ដី')) {
+      buildingText = content;
+    }
+  });
+
+  // ៣. ស្រង់យកតែចំណាំផ្ទះសុទ្ធ (ដក Link និងវង់ក្រចកចេញទាំងអស់)
+  var cleanStr = workingStr;
+  bracketMatches.forEach(function(b) {
+    cleanStr = cleanStr.replace(b, '');
+  });
+  cleanStr = cleanStr.replace(/\|\s*ចំណាំ:?/gi, '').replace(/^ចំណាំ:?/gi, '').trim();
+
+  return {
+    mapUrl: mapUrl,
+    timeText: timeText,
+    buildingText: buildingText,
+    noteText: cleanStr
+  };
+}
+
+// 🎨 បង្កើតប្លុក Badges ព័ត៌មានទីតាំងស្អាតៗ & ការពារសុវត្ថិភាព XSS
+function formatOrderLocationBadgeHTML(rawLocation) {
+  var loc = parseOrderLocationDetails(rawLocation);
+  var html = '';
+
+  // បង្ហាញផ្លាក Badges ម៉ោង និងអគារ
+  if (loc.timeText || loc.buildingText) {
+    html += '<div class="flex flex-wrap items-center gap-1.5 pt-1">';
+    if (loc.timeText) {
+      html += '<span class="px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-900 border border-emerald-300 font-black text-[10px] flex items-center gap-1"><i class="fas fa-clock text-emerald-600"></i> ' + escapeHtml(loc.timeText) + '</span>';
+    }
+    if (loc.buildingText) {
+      html += '<span class="px-2 py-0.5 rounded-lg bg-blue-100 text-blue-900 border border-blue-300 font-black text-[10px] flex items-center gap-1"><i class="fas fa-building text-blue-600"></i> ' + escapeHtml(loc.buildingText) + '</span>';
+    }
+    html += '</div>';
+  }
+
+  // បង្ហាញចំណាំទីតាំងផ្ទះសុទ្ធ (មានការពារកូដអាក្រក់ escapeHtml)
+  if (loc.noteText) {
+    html += '<div class="flex items-start gap-1.5 pt-1 text-[11px] text-slate-800 font-bold">' +
+      '<span class="text-slate-400 whitespace-nowrap"><i class="fas fa-location-dot text-rose-500 mr-1"></i>ចំណាំផ្ទះ៖</span>' +
+      '<span class="leading-snug break-words">' + escapeHtml(loc.noteText) + '</span>' +
+    '</div>';
+  }
+
+  return html;
+}
+
+// ==========================================================================
+// 🖼️ មុខងារជំនួយ៖ បង្ហាញមុខទំនិញជាជួរឈរ (Vertical List) + មានរូបទំនិញ
+// ==========================================================================
+function formatOrderItemsVerticalListHTML(itemsText) {
+  if (!itemsText) return '<span class="text-slate-400 italic text-xs">គ្មានទំនិញ</span>';
+
+  var parts = String(itemsText).split(',');
+  var html = '<div class="space-y-1.5 pt-1">';
+
+  parts.forEach(function(partStr) {
+    var str = partStr.trim();
+    if (!str) return;
+
+    // ✅ កាត់យកតែ " x ចំនួន" នៅខាងចុងបំផុត (ការពារកុំឱ្យដាច់ឈ្មោះទំនិញដែលមានអក្សរ x ដូចជា Box, Extra, 500ml x 24)
+    var m = str.match(/^(.*)\s+x\s*(\d+(?:\.\d+)?)$/i);
+    var rawName = m ? m[1].trim() : str;
+    var qty = m ? m[2].trim() : '1';
+
+    var isFreeGift = rawName.includes('[Free]') || rawName.includes('🎁') || rawName.includes('កាដូ');
+    var isBarrel = rawName.includes('🛢️') || rawName.includes('សំបក');
+
+    var cleanName = rawName
+      .replace(/🎁\s*\[Free\]/gi, '')
+      .replace(/\[Free\]/gi, '')
+      .replace(/\[កាដូថែម Free\]/gi, '')
+      .replace(/🛢️/gi, '')
+      .trim();
+
+    var matchedProd = (allProducts || []).find(function(p) {
+      return p.name.trim().toLowerCase() === cleanName.toLowerCase();
+    });
+
+    var imgUrl = (matchedProd && matchedProd.img) ? matchedProd.img : 'https://cdn-icons-png.flaticon.com/512/3100/3100566.png';
+    var safeName = escapeHtml(cleanName);
+    var safeQty = escapeHtml(qty);
+    var safeImg = escapeHtml(imgUrl);
+
+    var giftBadge = isFreeGift ? '<span class="px-1.5 py-0.2 bg-amber-100 text-amber-900 text-[9px] font-black rounded border border-amber-300 ml-1 whitespace-nowrap">🎁 Free</span>' : '';
+    var barrelBadge = isBarrel ? '<span class="px-1.5 py-0.2 bg-blue-100 text-blue-900 text-[9px] font-black rounded border border-blue-200 ml-1 whitespace-nowrap">🛢️ សំបក</span>' : '';
+
+    html += '<div class="flex items-center justify-between p-1.5 bg-white rounded-xl border border-slate-200 shadow-2xs">' +
+      '<div class="flex items-center gap-2 min-w-0 flex-1">' +
+        '<div class="w-8 h-8 rounded-lg bg-slate-50 border border-slate-100 p-0.5 flex items-center justify-center shrink-0 overflow-hidden">' +
+          '<img src="' + safeImg + '" class="max-w-full max-h-full object-contain" alt="' + safeName + '">' +
+        '</div>' +
+        '<div class="min-w-0 flex-1">' +
+          '<span class="text-xs font-bold text-slate-900 block truncate">' + safeName + giftBadge + barrelBadge + '</span>' +
         '</div>' +
       '</div>' +
-
-      '<div class="p-2.5 bg-rose-50/60 rounded-xl border border-rose-200 text-xs space-y-1 text-slate-700">' +
-        '<div class="flex justify-between"><span>ថ្លៃដើមទំនិញបានដកសរុប (+)៖</span><b>៛ ' + info.totalSourced.toLocaleString() + '</b></div>' +
-        '<div class="flex justify-between text-emerald-800"><span>ប្រាក់បានសងដេប៉ូរួច (-)៖</span><b>-៛ ' + info.totalPaid.toLocaleString() + '</b></div>' +
-        '<div class="flex justify-between text-rose-950 font-black border-t border-rose-200 pt-1"><span>បំណុលនៅសល់ (=)៖</span><span class="text-rose-700">៛ ' + info.netDebt.toLocaleString() + '</span></div>' +
+      '<div class="text-right shrink-0 pl-2">' +
+        '<span class="text-xs font-black text-blue-700 bg-blue-50 px-2 py-0.5 rounded-lg border border-blue-200 font-mono">x ' + safeQty + '</span>' +
       '</div>' +
+    '</div>';
+  });
 
-      '<div class="flex flex-wrap items-center justify-between gap-1.5 pt-0.5 text-xs">' +
-        '<div class="flex items-center gap-1.5">' +
-          (cleanPhone ? '<a href="tel:' + cleanPhone + '" class="px-2.5 py-1.5 bg-green-50 hover:bg-green-100 text-green-800 border border-green-200 rounded-xl font-bold flex items-center gap-1 shadow-2xs active:scale-95 transition" style="text-decoration:none;"><i class="fas fa-phone text-green-600"></i> ខលដេប៉ូ</a>' : '') +
-          
-          // 💬 ប៊ូតុង Telegram ផ្ញើតារាងរាយមុខទំនិញលម្អិតទៅដេប៉ូ
-          '<button type="button" onclick="sendDepotStatementTelegram(\'' + d.id + '\')" class="px-2.5 py-1.5 bg-sky-50 hover:bg-sky-100 text-sky-900 border border-sky-300 rounded-xl font-bold flex items-center gap-1 shadow-2xs active:scale-95 transition" title="ផ្ញើតារាងរាយមុខទំនិញទៅ Telegram ម្ចាស់ដេប៉ូ">' +
-            '<i class="fab fa-telegram text-sky-600"></i> Telegram' +
+  html += '</div>';
+  return html;
+}
+
+// 💬 មុខងារផ្ញើ Telegram ទី ១៖ បើកចូល Chat ម្ចាស់ដេប៉ូចំៗតាម «លេខទូរស័ព្ទ» ផ្ទាល់ ១០០%
+function sendDepotAdvanceOrderTelegram(depotId, orderId) {
+  // ១. ស្វែងរកទិន្នន័យដេប៉ូ
+  var grp = (window.__currentManifestDepotGroups && window.__currentManifestDepotGroups[depotId]) ? window.__currentManifestDepotGroups[depotId] : null;
+  var d = (grp && grp.depot) ? grp.depot : ((typeof activePartnerDepots !== 'undefined') ? activePartnerDepots.find(item => item.id === depotId) : null);
+
+  if (!d) {
+    showToast("រកមិនឃើញព័ត៌មានដេប៉ូឡើយ!", "error");
+    return;
+  }
+
+  var depotName = d.name || "ដេប៉ូដៃគូ";
+  var cleanPhone = String(d.phone || '').replace(/[^0-9]/g, '');
+
+  if (!cleanPhone) {
+    if (typeof kcAlert === 'function') {
+      kcAlert({ title: "ខ្វះលេខទូរស័ព្ទ", message: "ដេប៉ូនេះមិនទាន់មានលេខទូរស័ព្ទឡើយ!", type: "warning" });
+    } else {
+      showToast("ដេប៉ូនេះមិនទាន់មានលេខទូរស័ព្ទឡើយ!", "error");
+    }
+    return;
+  }
+
+  // 🇰🇭 ២. បំប្លែងលេខទូរស័ព្ទដេប៉ូ ទៅជាទម្រង់អន្តរជាតិកម្ពុជា (+855...)
+  var intlPhone = cleanPhone;
+  if (intlPhone.startsWith('0')) {
+    intlPhone = '855' + intlPhone.substring(1);
+  } else if (!intlPhone.startsWith('855')) {
+    intlPhone = '855' + intlPhone;
+  }
+
+  // ស្រង់យកតែមុខទំនិញដែលត្រូវយកពីដេប៉ូនោះ
+  var itemsListStr = '';
+  if (grp && grp.items && grp.items.length > 0) {
+    grp.items.forEach(function(itm) {
+      itemsListStr += "• " + itm.name + " x " + itm.qty + "\n";
+    });
+  }
+
+  var termLabel = (d.payTerms === 'CASH') ? 'បង់លុយសុទ្ធពេលលើក' : 'កត់ជំពាក់ដេប៉ូ';
+  var dateKhNow = new Date().toLocaleString('km-KH', { 
+    timeZone: 'Asia/Phnom_Penh', 
+    dateStyle: 'short', 
+    timeStyle: 'short' 
+  });
+
+  // 🔒 ៣. សារ Telegram ទី ១ (ភ្ជាប់លេខទូរស័ព្ទដេប៉ូ & គ្មានឈ្មោះភ្ញៀវយើងឡើយ)
+  var tgMsg = "📦 [KC MART - បញ្ជាទិញទំនិញ / ត្រៀមទុកជាមុន]\n" +
+              "🆔 កូដកុម្ម៉ង់៖ " + (orderId || "-") + "\n" +
+              "🏪 ដេប៉ូ៖ " + depotName + "\n" +
+              "📞 លេខទូរស័ព្ទ៖ " + d.phone + "\n" +
+              "━━━━━━━━━━━━━━━━━━━━\n" +
+              "🛒 មុខទំនិញត្រូវត្រៀមទុក៖\n" +
+              (itemsListStr || "• សូមពិនិត្យតាមការកុម្ម៉ង់\n") +
+              "📌 លក្ខខណ្ឌទូទាត់៖ " + termLabel + "\n" +
+              "━━━━━━━━━━━━━━━━━━━━\n" +
+              "🛵 អ្នកដឹក KC នឹងទៅលើកក្នុងពេលបន្តិចទៀតនេះ!\n" +
+              "🕒 ម៉ោង៖ " + dateKhNow;
+
+  // 📋 ចម្លងសារទុកក្នុងទូរស័ព្ទអូតូ (ការពារក្រែងលោខកខាន)
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(tgMsg);
+    }
+  } catch(cErr) {}
+
+  // 🚀 ៤. បើកចូល Chat ម្ចាស់ដេប៉ូចំៗតាមលេខទូរស័ព្ទ (+855...) ផ្ទាល់
+  var tgDirectUrl = "https://t.me/+" + intlPhone + "?text=" + encodeURIComponent(tgMsg);
+  var tgAppScheme = "tg://resolve?phone=" + intlPhone + "&text=" + encodeURIComponent(tgMsg);
+
+  var win = window.open(tgDirectUrl, '_blank');
+  if (!win || win.closed || typeof win.closed === 'undefined') {
+    window.location.href = tgAppScheme;
+  }
+
+  showToast("កំពុងបើក Telegram ទៅកាន់លេខ " + d.phone + "...", "info");
+}
+
+/// ==========================================================================
+// 📋 ១. ផ្ទាំង ADMIN ONLINE ORDERS (មុខទំនិញជាជួរឈរ + មានរូបភាព + សុវត្ថិភាព XSS)
+// ==========================================================================
+function renderAdminOnlineOrdersUI() {
+  var container = document.getElementById('onlineOrdersAdminListContainer');
+  if (!container) return;
+
+  var list = adminOnlineOrdersCache || [];
+
+  var pendingCount = 0;
+  var assignedCount = 0;
+  var deliveredCount = 0;
+
+  list.forEach(function(o) {
+    if (o.status === 'Pending') pendingCount++;
+    if (o.status === 'Assigned' || o.status === 'Departed') assignedCount++;
+    if (o.status === 'Delivered') deliveredCount++;
+  });
+
+  var tabsHtml = '<div class="flex flex-wrap gap-1 p-1 bg-amber-50/80 rounded-2xl border border-amber-200 text-xs mb-3 font-bold">' +
+    '<button type="button" onclick="switchAdminOnlineTab(\'ACTIVE\')" class="flex-1 py-1.5 px-2 rounded-xl transition ' + (activeAdminOnlineTab === 'ACTIVE' ? 'bg-amber-600 text-white shadow-xs' : 'text-slate-600 hover:bg-white') + '">🔥 កំពុងដំណើរការ (' + (pendingCount + assignedCount) + ')</button>' +
+    '<button type="button" onclick="switchAdminOnlineTab(\'PENDING\')" class="py-1.5 px-2.5 rounded-xl transition ' + (activeAdminOnlineTab === 'PENDING' ? 'bg-amber-600 text-white shadow-xs' : 'text-slate-600 hover:bg-white') + '">⏳ រង់ចាំ (' + pendingCount + ')</button>' +
+    '<button type="button" onclick="switchAdminOnlineTab(\'ASSIGNED\')" class="py-1.5 px-2.5 rounded-xl transition ' + (activeAdminOnlineTab === 'ASSIGNED' ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-600 hover:bg-white') + '">🚚 កំពុងដឹក (' + assignedCount + ')</button>' +
+    '<button type="button" onclick="switchAdminOnlineTab(\'DELIVERED\')" class="py-1.5 px-2.5 rounded-xl transition ' + (activeAdminOnlineTab === 'DELIVERED' ? 'bg-emerald-600 text-white shadow-xs' : 'text-emerald-800 hover:bg-white') + '">✅ ដឹកដល់ថ្ងៃនេះ (' + deliveredCount + ')</button>' +
+  '</div>';
+
+  var filteredList = list.filter(function(o) {
+    if (activeAdminOnlineTab === 'ACTIVE') return o.status === 'Pending' || o.status === 'Assigned' || o.status === 'Departed';
+    if (activeAdminOnlineTab === 'PENDING') return o.status === 'Pending';
+    if (activeAdminOnlineTab === 'ASSIGNED') return o.status === 'Assigned' || o.status === 'Departed';
+    if (activeAdminOnlineTab === 'DELIVERED') return o.status === 'Delivered';
+    return true;
+  });
+
+  if (filteredList.length === 0) {
+    container.innerHTML = tabsHtml + '<div class="p-8 text-center bg-white rounded-3xl border border-slate-100 space-y-2">' +
+      '<div class="w-12 h-12 mx-auto rounded-full bg-slate-100 text-slate-400 flex items-center justify-center text-xl"><i class="fas fa-inbox"></i></div>' +
+      '<b class="text-slate-700 text-xs sm:text-sm block">គ្មានការកុម្ម៉ង់ក្នុងផ្ទាំងនេះឡើយ!</b>' +
+    '</div>';
+    return;
+  }
+
+  var companyDrivers = allCustomers.filter(function(c) {
+    return (c.type === 'CompanyDriver' || c.linked_boss === 'KC WATER');
+  });
+
+  var html = tabsHtml;
+  filteredList.forEach(function(o) {
+    var isPending = (o.status === 'Pending');
+    var isDeparted = (o.status === 'Departed');
+    var isDelivered = (o.status === 'Delivered');
+
+    // 🛡️ ចម្រាញ់ទិន្នន័យការពារ XSS Injection
+    var safeCustomerName = escapeHtml(o.customer_name || 'អតិថិជន');
+    var safeOrderId = escapeHtml(o.order_id || '');
+    var safeBarrelSwap = escapeHtml(o.barrel_swap || 'មានសំបកដូរ');
+    var safePayMethod = escapeHtml(o.payment_method || 'COD');
+    var safeDriverName = escapeHtml(o.driver_name || '');
+
+    var statusBadge = isPending ? 
+      '<span class="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-amber-100 text-amber-900 border border-amber-300">⏳ រង់ចាំចាត់ចែង</span>' : 
+      (isDelivered ? 
+        '<span class="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 text-emerald-900 border border-emerald-300">✅ ដឹកដល់រួចរាល់</span>' : 
+        (isDeparted ? 
+          '<span class="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-blue-600 text-white border border-blue-400 animate-pulse">🛵💨 កំពុងធ្វើដំណើរ' + (safeDriverName ? ' (' + safeDriverName + ')' : '') + '</span>' :
+          '<span class="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 text-emerald-900 border border-emerald-300">📦 បានចាត់ចែង' + (safeDriverName ? ' (' + safeDriverName + ')' : '') + '</span>'));
+
+    var cleanPhone = String(o.phone || '').replace(/[^0-9]/g, '');
+    var safeNameForJs = escapeJsAttr(o.customer_name || '');
+    var dateStr = new Date(o.created_at).toLocaleString('km-KH', { dateStyle: 'short', timeStyle: 'short' });
+    var rawLoc = (o.location_url || o.address || '').trim();
+
+    var intlPhone = cleanPhone.startsWith('0') ? ('855' + cleanPhone.substring(1)) : ('855' + cleanPhone);
+    var tgChatLink = "https://t.me/+" + intlPhone;
+    var waChatLink = "https://wa.me/" + intlPhone;
+
+    var driverOptions = '<option value="">-- រើសអ្នកដឹករបស់រោងចក្រ --</option>';
+    companyDrivers.forEach(function(c) {
+      var dPhone = c.phone ? (' (' + c.phone + ')') : '';
+      var isSelected = (o.driver_name && o.driver_name.trim() === c.full_name.trim()) ? 'selected' : '';
+      driverOptions += '<option value="' + escapeHtml(c.full_name) + '" data-phone="' + escapeHtml(c.phone || '') + '" ' + isSelected + '>' + escapeHtml(c.full_name) + dPhone + '</option>';
+    });
+
+    var assignDriverHtml = isDelivered ? 
+      ('<div class="p-2 bg-emerald-50 rounded-xl border border-emerald-200 text-xs flex justify-between items-center text-emerald-950 font-bold">' +
+        '<span>🛵 អ្នកដឹកជញ្ជូន៖ <b>' + (safeDriverName || 'KC WATER') + '</b></span>' +
+        '<span class="text-[10px] bg-emerald-200 text-emerald-900 px-2 py-0.5 rounded-full">ទូទាត់រួច</span>' +
+      '</div>') : 
+      ('<div class="p-2 bg-blue-50/70 border border-blue-200 rounded-xl space-y-1.5">' +
+        '<div class="text-[10px] font-black text-blue-900 flex items-center gap-1"><i class="fas fa-motorcycle text-blue-600"></i> ចាត់ចែងអ្នកដឹកជញ្ជូនរោងចក្រ៖</div>' +
+        '<div class="flex gap-1.5">' +
+          '<select id="driver_sel_' + o.order_id + '" class="text-xs font-bold py-1.5 px-2 bg-white border border-blue-300 rounded-xl flex-1 outline-none">' +
+            driverOptions +
+          '</select>' +
+          '<button type="button" onclick="assignDriverToOnlineOrder(\'' + o.order_id + '\', \'' + safeNameForJs + '\')" class="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-black shadow-xs active:scale-95 transition flex items-center gap-1 whitespace-nowrap">' +
+            '<i class="fas fa-paper-plane text-[10px]"></i> ' + (o.driver_name ? 'ប្តូរអ្នកដឹក' : 'ចាត់ចែង') +
           '</button>' +
-
-          '<button type="button" onclick="openDepotDebtBreakdownModal(\'' + d.id + '\')" class="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-bold border shadow-2xs active:scale-95 transition flex items-center gap-1"><i class="fas fa-list-ul"></i> មើលមុខទំនិញ</button>' +
         '</div>' +
+      '</div>');
 
-        '<button type="button" onclick="settleDepotDebtAction(\'' + d.id + '\', ' + info.netDebt + ', \'' + safeDepotName + '\')" class="px-3.5 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-xl font-black shadow-xs flex items-center gap-1 active:scale-95 transition">' +
-          '<i class="fas fa-hand-holding-dollar text-xs"></i> ទូទាត់សងដេប៉ូ' +
-        '</button>' +
+    var actionButtonsHtml = '<div class="flex flex-wrap items-center justify-end gap-1.5 pt-0.5 text-xs">' +
+      (cleanPhone ? 
+      '<a href="tel:' + cleanPhone + '" class="px-2.5 py-1.5 bg-green-50 hover:bg-green-100 text-green-800 rounded-xl font-bold border border-green-200 shadow-2xs flex items-center gap-1 active:scale-95 transition" style="text-decoration:none;">' +
+        '<i class="fas fa-phone text-xs text-green-600"></i> ខល' +
+      '</a>' : '') +
+
+      (cleanPhone ? 
+      '<a href="' + tgChatLink + '" target="_blank" class="px-2.5 py-1.5 bg-sky-50 hover:bg-sky-100 text-sky-900 rounded-xl font-bold border border-sky-300 shadow-2xs flex items-center gap-1 active:scale-95 transition" style="text-decoration:none;">' +
+        '<i class="fab fa-telegram text-xs text-sky-600"></i> Telegram' +
+      '</a>' : '') +
+
+      (cleanPhone ? 
+      '<a href="' + waChatLink + '" target="_blank" class="px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 rounded-xl font-bold border border-emerald-300 shadow-2xs flex items-center gap-1 active:scale-95 transition" style="text-decoration:none;">' +
+        '<i class="fab fa-whatsapp text-xs text-emerald-600"></i> WhatsApp' +
+      '</a>' : '') +
+
+      (rawLoc ? 
+      '<button type="button" onclick="openOrderMap(\'' + escapeJsAttr(rawLoc) + '\')" class="px-2.5 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-800 rounded-xl font-bold border border-blue-200 shadow-2xs flex items-center gap-1 active:scale-95 transition">' +
+        '<i class="fas fa-map-location-dot text-xs text-blue-600"></i> ផែនទី' +
+      '</button>' : '');
+
+    if (o.photo_url) {
+      storeOrderPhoto(o.order_id, o.photo_url, o.customer_name);
+      actionButtonsHtml += '<button type="button" onclick="viewOrderHousePhotoById(\'' + o.order_id + '\')" class="px-2.5 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-900 rounded-xl font-bold border border-amber-300 shadow-2xs flex items-center gap-1 active:scale-95 transition">' +
+        '<i class="fas fa-camera text-xs text-amber-600"></i> រូបផ្ទះ' +
+      '</button>';
+    }
+
+    actionButtonsHtml += '<button type="button" onclick="openOrderPickupManifestModal(\'' + o.order_id + '\')" class="px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-900 rounded-xl font-bold border border-rose-300 shadow-2xs flex items-center gap-1 active:scale-95 transition">' +
+      '<i class="fas fa-boxes-packing text-xs text-rose-600"></i> បញ្ជីដេប៉ូ' +
+    '</button>';
+
+    if (!isDelivered) {
+      actionButtonsHtml += '<button type="button" onclick="cancelOnlineOrder(\'' + o.order_id + '\', \'' + safeNameForJs + '\')" class="px-2.5 py-1.5 bg-red-50 hover:bg-red-100 text-red-700 rounded-xl font-bold border border-red-200 shadow-2xs flex items-center gap-1 active:scale-95 transition">' +
+        '<i class="fas fa-trash-can text-xs text-red-500"></i> បោះបង់' +
+      '</button>' +
+      '<button type="button" onclick="completeOnlineOrder(\'' + escapeJsAttr(o.order_id) + '\', \'' + safeNameForJs + '\', ' + (Number(o.total) || 0) + ', \'' + escapeJsAttr(o.items || '') + '\', \'' + escapeJsAttr(o.driver_name || '') + '\', \'' + escapeJsAttr(o.payment_method || 'COD') + '\')" class="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-black shadow-xs flex items-center gap-1 active:scale-95 transition">' +
+        '<i class="fas fa-check text-xs"></i> ដឹកដល់' +
+      '</button>';
+    }
+
+    actionButtonsHtml += '</div>';
+
+    html += '<div class="bg-white p-3.5 rounded-2xl border ' + (isDelivered ? 'border-emerald-200 bg-emerald-50/20' : 'border-amber-200') + ' shadow-sm space-y-2.5 hover:shadow-md transition">' +
+      '<div class="flex justify-between items-start border-b border-gray-100 pb-2">' +
+        '<div>' +
+          '<div class="flex items-center gap-1.5">' +
+            '<b class="text-xs sm:text-sm text-gray-900 font-black"><i class="fas fa-user-circle text-amber-600 mr-1"></i>' + safeCustomerName + '</b>' +
+            statusBadge +
+          '</div>' +
+          '<div class="text-[10px] text-gray-400 mt-0.5">កូដ៖ <code>' + safeOrderId + '</code> | ម៉ោង៖ ' + dateStr + '</div>' +
+        '</div>' +
+        '<div class="text-right">' +
+          '<div class="text-xs sm:text-sm font-black text-emerald-700">៛ ' + Number(o.total || 0).toLocaleString() + '</div>' +
+          '<span class="text-[10px] font-bold text-gray-500">' + safePayMethod + '</span>' +
+        '</div>' +
       '</div>' +
+
+      // 📦 ប្លុកព័ត៌មានទំនិញជាជួរឈរ (Vertical List) + រូបភាពទំនិញ
+      '<div class="bg-slate-50 p-2.5 rounded-xl border border-slate-100 space-y-1.5 text-xs text-gray-700">' +
+        '<div>' +
+          '<span class="text-gray-500 font-bold text-[11px] block mb-1">📦 មុខទំនិញកុម្ម៉ង់៖</span>' +
+          formatOrderItemsVerticalListHTML(o.items) +
+        '</div>' +
+        '<div class="flex items-center gap-1.5 text-[11px] pt-1 border-t border-slate-200/60">' +
+          '<span class="text-gray-400 font-bold whitespace-nowrap">🛢️ សំបកធុង៖</span>' +
+          '<span class="font-bold text-emerald-700">' + safeBarrelSwap + '</span>' +
+        '</div>' +
+        formatOrderLocationBadgeHTML(rawLoc) +
+      '</div>' +
+
+      assignDriverHtml +
+      actionButtonsHtml +
     '</div>';
   });
 
   container.innerHTML = html;
 }
 
-// 💬 ៣. មុខងារបង្កើតសារ Telegram ទី ២ (រាយមុខទំនិញលម្អិត ១ ជួរៗ គ្មានឈ្មោះភ្ញៀវ & ឱ្យគេផ្ទៀងផ្ទាត់សិន)
-function sendDepotStatementTelegram(depotId) {
-  var info = cachedDepotDebtsBreakdown[depotId];
-  if (!info) return;
+function closeOnlineOrdersModal() {
+  var modal = document.getElementById('onlineOrdersAdminModal');
+  if (modal) modal.classList.add('hidden');
+  checkPendingOnlineOrdersBadge();
+}
 
-  var d = info.depot;
-  var cleanPhone = String(d.phone || '').replace(/[^0-9]/g, '');
-  if (!cleanPhone) {
+// ==========================================================================
+// 🛵 មុខងារចាត់ចែងអ្នកដឹកជញ្ជូនរោងចក្រ (ចាក់សោរសម្រាប់តែ Admin ១០០%)
+// ==========================================================================
+async function assignDriverToOnlineOrder(orderId, custName) {
+  // 🔒 ១. ចាក់សោរសិទ្ធិ៖ មានតែ Admin ប៉ុណ្ណោះដែលអាចចាត់ចែងអ្នកដឹកបាន
+  if (!currentUser || currentUser.role !== 'Admin') {
     if (typeof kcAlert === 'function') {
-      kcAlert({ title: "ខ្វះលេខទូរស័ព្ទ", message: "ដេប៉ូនេះមិនមានលេខទូរស័ព្ទសម្រាប់ Telegram ឡើយ!", type: "warning" });
+      await kcAlert({
+        title: "គ្មានសិទ្ធិចាត់ចែង!",
+        message: "មានតែ Admin ប៉ុណ្ណោះដែលអាចចាត់ចែងការងារដឹកជញ្ជូនបាន!",
+        type: "danger"
+      });
     } else {
-      showToast("ដេប៉ូនេះមិនមានលេខទូរស័ព្ទឡើយ!", "error");
+      showToast("មានតែ Admin ប៉ុណ្ណោះដែលអាចចាត់ចែងបាន!", "error");
     }
     return;
   }
 
-  var intlPhone = cleanPhone.startsWith('0') ? ('855' + cleanPhone.substring(1)) : ('855' + cleanPhone);
-  var dateKhNow = new Date().toLocaleDateString('km-KH');
-
-  var itemsLines = '';
-  info.items.forEach(function(itm, idx) {
-    var dateStr = new Date(itm.date).toLocaleString('km-KH', { 
-      timeZone: 'Asia/Phnom_Penh', 
-      dateStyle: 'short', 
-      timeStyle: 'short' 
+  var sel = document.getElementById('driver_sel_' + orderId);
+  var driverName = sel ? sel.value.trim() : "";
+  
+  if (!driverName) {
+    await kcAlert({
+      title: "មិនទាន់រើសអ្នកដឹក",
+      message: "សូមជ្រើសរើសឈ្មោះអ្នកដឹកជញ្ជូនរោងចក្រជាមុនសិន!",
+      type: "warning"
     });
-    // 🔒 រាយ ១ ជួរៗ មានម៉ោង និងកូដ Order តែគ្មានឈ្មោះភ្ញៀវឡើយ
-    itemsLines += (idx + 1) + ". " + itm.productName + " x " + itm.qty + " = ៛ " + Number(itm.costKhr).toLocaleString() + "\n" +
-                  "    (កូដ: " + itm.orderId + " | ម៉ោង: " + dateStr + ")\n";
-  });
+    if (sel) sel.focus();
+    return;
+  }
 
-  var tgMsg = "🏢 [KC WATER - តារាងផ្ទៀងផ្ទាត់ថ្លៃដើមទំនិញដេប៉ូ]\n" +
-              "🏪 ដេប៉ូ៖ " + d.name + "\n" +
-              "📅 កាលបរិច្ឆេទ៖ " + dateKhNow + "\n" +
-              "━━━━━━━━━━━━━━━━━━━━\n" +
-              "📦 បញ្ជីមុខទំនិញដែលបានដក (រាយលម្អិតតាមជើង)៖\n" +
-              (itemsLines || "គ្មានមុខទំនិញ\n") +
-              "━━━━━━━━━━━━━━━━━━━━\n" +
-              "💰 សរុបថ្លៃដើមទំនិញបានដក (+)៖ ៛ " + Number(info.totalSourced).toLocaleString() + "\n" +
-              "💵 ប្រាក់បានសងពីមុន (-)៖ -៛ " + Number(info.totalPaid).toLocaleString() + "\n" +
-              "🔴 បំណុលនៅសល់ជាក់ស្ដែង (=)៖ ៛ " + Number(info.netDebt).toLocaleString() + "\n" +
-              "━━━━━━━━━━━━━━━━━━━━\n" +
-              "👉 សូមបងជួយពិនិត្យផ្ទៀងផ្ទាត់បញ្ជីទំនិញខាងលើ! សូមអរគុណ 🙏";
+  var selectedOpt = sel.options[sel.selectedIndex];
+  var driverPhone = selectedOpt ? selectedOpt.getAttribute('data-phone') : '';
 
-  var tgUrl = "https://t.me/+" + intlPhone + "?text=" + encodeURIComponent(tgMsg);
-  window.open(tgUrl, '_blank');
-}
+  try {
+    // ២. ទាញព័ត៌មានកុម្ម៉ង់ចាស់មកឆែកមើល
+    const { data: orderInfo, error: fetchErr } = await supabaseClient
+      .from('orders')
+      .select('*')
+      .eq('order_id', orderId)
+      .maybeSingle();
 
-// 🔍 ៤. ផ្ទាំង Pop-up មើលមុខទំនិញដែលបានដក (លុបឈ្មោះភ្ញៀវចេញ)
-function openDepotDebtBreakdownModal(depotId) {
-  var info = cachedDepotDebtsBreakdown[depotId];
-  if (!info) return;
-
-  var existing = document.getElementById('depotBreakdownModal');
-  if (existing) existing.remove();
-
-  var rowsHtml = '';
-  info.items.forEach(function(itm, idx) {
-    var dateStr = new Date(itm.date).toLocaleString('km-KH', { 
-      timeZone: 'Asia/Phnom_Penh', 
-      dateStyle: 'short', 
-      timeStyle: 'short' 
-    });
-    // 🔒 បង្ហាញកូដ Order តែគ្មានឈ្មោះភ្ញៀវឡើយ
-    rowsHtml += '<tr class="border-b text-xs">' +
-      '<td class="p-2 text-center text-[10px]">' + (idx + 1) + '</td>' +
-      '<td class="p-2 text-[10px] text-slate-500 whitespace-nowrap">' + dateStr + '</td>' +
-      '<td class="p-2 font-bold text-slate-800">' + itm.productName + '<br><small class="text-slate-400 font-normal">កូដ: ' + itm.orderId + '</small></td>' +
-      '<td class="p-2 text-center font-bold text-blue-700">' + itm.qty + '</td>' +
-      '<td class="p-2 text-right font-black text-rose-700 whitespace-nowrap">៛ ' + itm.costKhr.toLocaleString() + '</td>' +
-    '</tr>';
-  });
-
-  var modalHtml = '<div id="depotBreakdownModal" class="fixed inset-0 z-[8000] flex items-center justify-center p-3 sm:p-4 overflow-y-auto">' +
-    '<div class="fixed inset-0 bg-slate-950/70 backdrop-blur-xs" onclick="document.getElementById(\'depotBreakdownModal\').remove()"></div>' +
-    '<div class="bg-white rounded-3xl shadow-2xl z-10 w-full max-w-md p-5 space-y-3.5 text-center relative border border-slate-100 animate-in zoom-in-95 duration-200 my-auto max-h-[90dvh] flex flex-col">' +
-      '<div class="flex justify-between items-center border-b pb-2">' +
-        '<div class="text-left">' +
-          '<h3 class="font-black text-slate-900 text-sm flex items-center gap-1.5"><i class="fas fa-boxes-stacked text-rose-600"></i> ទំនិញដកពី [' + info.depot.name + ']</h3>' +
-          '<p class="text-[10px] text-slate-500 font-bold mt-0.5">បញ្ជីទំនិញដែលបានដកជំពាក់កន្លងមក</p>' +
-        '</div>' +
-        '<button type="button" onclick="document.getElementById(\'depotBreakdownModal\').remove()" class="text-slate-400 hover:text-slate-700 text-lg font-bold">&times;</button>' +
-      '</div>' +
-      '<div class="flex-1 overflow-y-auto rounded-2xl border border-slate-200">' +
-        '<table class="w-full text-left text-xs border-collapse"><thead class="sticky top-0 bg-slate-100 text-slate-700 font-bold border-b"><tr><th class="p-2 text-center w-8">ល.រ</th><th class="p-2 text-[10px]">កាលបរិច្ឆេទ</th><th class="p-2">ទំនិញ</th><th class="p-2 text-center">ចំនួន</th><th class="p-2 text-right">ថ្លៃដើម</th></tr></thead><tbody>' + (rowsHtml || '<tr><td colspan="5" class="p-4 text-center text-slate-400 italic">គ្មានទំនិញ</td></tr>') + '</tbody></table>' +
-      '</div>' +
-      '<button type="button" onclick="document.getElementById(\'depotBreakdownModal\').remove()" class="w-full py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-xs transition">បិទ</button>' +
-    '</div>' +
-  '</div>';
-
-  document.body.insertAdjacentHTML('beforeend', modalHtml);
-}
-
-
-// 💵 ៤. មុខងារទូទាត់សងដេប៉ូដៃគូ (កត់ត្រាចូល Expenses & ផ្ញើ Telegram)
-async function settleDepotDebtAction(depotId, remainingDebt, depotName) {
-  if (remainingDebt <= 0) {
-    if (typeof kcAlert === 'function') {
-      await kcAlert({ title: "គ្មានបំណុល", message: "អ្នកមិនមានជំពាក់ប្រាក់ដេប៉ូ [" + depotName + "] ឡើយ!", type: "info" });
+    if (fetchErr || !orderInfo) {
+      throw new Error("រកមិនឃើញទិន្នន័យនៃការកុម្ម៉ង់នេះក្នុងប្រព័ន្ធឡើយ!");
     }
-    return;
+
+    // ⚠️ ៣. ប្រសិនបើធ្លាប់ចាត់ចែងឱ្យអ្នកដឹកផ្សេងរួចហើយ ចេញផ្ទាំងសួរ Admin សិន
+    if (orderInfo.driver_name && orderInfo.driver_name.trim() !== "" && orderInfo.driver_name.trim() !== driverName) {
+      var okChange = await kcConfirm({
+        title: "ប្តូរអ្នកដឹកជញ្ជូន",
+        message: "ការកុម្ម៉ង់នេះបានចាត់ចែងឱ្យ [" + orderInfo.driver_name + "] រួចហើយ! តើអ្នកពិតជាចង់ប្តូរទៅឱ្យ [" + driverName + "] វិញមែនទេ?",
+        type: "warning",
+        confirmText: "យល់ព្រមប្តូរអ្នកដឹក"
+      });
+      if (!okChange) return;
+    }
+
+    // ៤. ធ្វើបច្ចុប្បន្នភាពទៅក្នុង Supabase (គាំទ្រទាំង PROD & TEST តាម active client)
+    const { error: updErr } = await supabaseClient
+      .from('orders')
+      .update({
+        status: 'Assigned',
+        driver_name: driverName,
+        driver_phone: driverPhone
+      })
+      .eq('order_id', orderId);
+
+    if (updErr) throw updErr;
+
+    await kcAlert({
+      title: "ចាត់ចែងជោគជ័យ! 🎉",
+      message: "ការកុម្ម៉ង់លេខកូដ [" + orderId + "] ត្រូវបានចាត់ចែងទៅឱ្យអ្នកដឹក [" + driverName + "] រួចរាល់!",
+      type: "success"
+    });
+
+    openOnlineOrdersModal();
+
+    // 🔔 ៥. ផ្ញើសារដំណឹងទៅ Telegram Group អ្នកដឹកជញ្ជូន
+    try {
+      var phoneText = orderInfo.phone ? orderInfo.phone : '-';
+      var itemsText = orderInfo.items ? orderInfo.items : '-';
+      var totalText = orderInfo.total ? Number(orderInfo.total).toLocaleString() : '0';
+      var payText = orderInfo.payment_method ? orderInfo.payment_method : 'COD (លុយសុទ្ធ)';
+      var barrelText = orderInfo.barrel_swap ? orderInfo.barrel_swap : 'មានសំបកដូរ';
+      var rawLocation = orderInfo.location_url || orderInfo.address || '';
+
+      var mapLine = '';
+      if (rawLocation) {
+        var matchLink = rawLocation.match(/https?:\/\/[^\s]+/);
+        if (matchLink) {
+          mapLine = "📍 <b>ផែនទីផ្ទះភ្ញៀវ៖</b> <a href='" + matchLink[0] + "'>👉 ចុចបើក Google Maps នាំផ្លូវ 🧭</a>\n";
+        } else {
+          var cleanAddr = rawLocation.replace(/\[.*?\]/g, '').replace(/\|\s*ចំណាំ:?/g, '').trim();
+          var searchMap = "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(cleanAddr + " ប៉ោយប៉ែត");
+          mapLine = "📍 <b>ផែនទីផ្ទះភ្ញៀវ៖</b> <a href='" + searchMap + "'>👉 ចុចបើក Google Maps នាំផ្លូវ 🧭</a>\n";
+        }
+      }
+
+      var tgHeader = (orderInfo.driver_name && orderInfo.driver_name !== driverName) ? 
+        "⚠️ <b>[KC WATER - Admin បានប្តូរអ្នកដឹកជញ្ជូនថ្មី]</b>" : 
+        "🛵 <b>[KC WATER - បេសកកម្មដឹកទឹកថ្មី]</b>";
+
+      var timeKhNow = new Date().toLocaleString('km-KH', { 
+        timeZone: 'Asia/Phnom_Penh', 
+        dateStyle: 'short', 
+        timeStyle: 'short' 
+      });
+
+      var tgMsg = tgHeader + "\n" +
+                  "━━━━━━━━━━━━━━━━━━━━\n" +
+                  "🛵 <b>អ្នកដឹកជញ្ជូន៖</b> <b>" + driverName + "</b>" + (driverPhone ? (" (📞 " + driverPhone + ")") : "") + "\n" +
+                  "🆔 <b>កូដកុម្ម៉ង់៖</b> <code>" + orderId + "</code>\n" +
+                  "👤 <b>អតិថិជន៖</b> <b>" + custName + "</b>\n" +
+                  "📞 <b>លេខទូរស័ព្ទភ្ញៀវ៖</b> <b>" + phoneText + "</b>\n" +
+                  "📦 <b>ទំនិញត្រូវដឹក៖</b> <b>" + itemsText + "</b>\n" +
+                  "🛢️ <b>ការដូរសំបកធុង៖</b> " + barrelText + "\n" +
+                  "💰 <b>ទឹកប្រាក់ត្រូវប្រមូល៖</b> <b>៛ " + totalText + "</b> (" + payText + ")\n" +
+                  mapLine +
+                  (orderInfo.address ? ("📝 <b>ចំណាំទីតាំង៖</b> " + orderInfo.address + "\n") : "") +
+                  "🕒 <b>ម៉ោងចាត់ចែង៖</b> " + timeKhNow;
+
+      if (typeof sendTelegramAlert === 'function') {
+        sendTelegramAlert(tgMsg, 'DRIVER');
+      }
+    } catch(tgErr) {}
+    
+  } catch(err) {
+    await kcAlert({ title: "កំហុសចាត់ចែង", message: err.message, type: "danger" });
   }
+}
 
-  // ក. ប្រើ kcPrompt សួរចំនួនប្រាក់ដែលបានសងដេប៉ូជាក់ស្តែង
-  var val = await kcPrompt({
-    title: "ទូទាត់សងដេប៉ូ៖ " + depotName,
-    message: "បំណុលនៅជំពាក់ដេប៉ូសរុប៖ ៛ " + Number(remainingDebt).toLocaleString() + "\nសូមបញ្ចូលចំនួនទឹកប្រាក់ដែលត្រូវសងដេប៉ូ (៛)៖",
-    defaultValue: remainingDebt,
-    confirmText: "យល់ព្រមសង",
-    inputType: "number"
-  });
-
-  if (val === null || val === "") return;
-  var paidAmount = parseFloat(val);
-  if (isNaN(paidAmount) || paidAmount <= 0) {
-    showToast("សូមបញ្ចូលចំនួនទឹកប្រាក់ធំជាង ០!", "error");
-    return;
+// ==========================================================================
+// 🚀 មុខងារអ្នកដឹកចុច "ចេញដំណើរទៅហើយ" (DEPARTED / EN ROUTE)
+// ==========================================================================
+async function markOrderAsDeparted(orderId, custName) {
+  var ok = true;
+  if (typeof kcConfirm === 'function') {
+    ok = await kcConfirm({
+      title: "ចេញដំណើរដឹកទឹក",
+      message: "តើអ្នកពិតជាបានរៀបចំទឹកលើម៉ូតូរួចរាល់ ហើយចាប់ផ្តើមចេញដំណើរទៅផ្ទះរបស់ [" + custName + "] មែនទេ?",
+      type: "info",
+      confirmText: "🚀 ចេញដំណើរឥឡូវនេះ"
+    });
   }
-
-  // ខ. បញ្ជាក់ការទូទាត់តាម kcConfirm
-  var ok = await kcConfirm({
-    title: "បញ្ជាក់ការសងប្រាក់ដេប៉ូ",
-    message: "តើអ្នកពិតជាបានប្រគល់ប្រាក់ចំនួន ៛ " + Number(paidAmount).toLocaleString() + " ទៅកាន់ [" + depotName + "] រួចរាល់មែនទេ? ប្រព័ន្ធនឹងកត់ត្រាចូលតារាងចំណាយ (Expenses) ស្វ័យប្រវត្តិ។",
-    type: "info",
-    confirmText: "យល់ព្រមទូទាត់"
-  });
 
   if (!ok) return;
 
   try {
-    // គ. កត់ត្រាចូលតារាង Expenses ក្នុង Supabase
-    const { error: insErr } = await supabaseClient
-      .from('expenses')
-      .insert([{
-        expense_id: "EXP-DEPOT-" + Date.now(),
-        category: "ទូទាត់ថ្លៃដើមដេប៉ូដៃគូ",
-        amount: paidAmount,
-        currency: "KHR",
-        note: "ទូទាត់ថ្លៃដើមជំពាក់ដេប៉ូ៖ " + depotName + " [ID: " + depotId + "]",
-        admin_name: currentUser.fullName || "Admin"
-      }]);
+    const { error } = await supabaseClient
+      .from('orders')
+      .update({ status: 'Departed' })
+      .eq('order_id', orderId);
 
-    if (insErr) throw insErr;
+    if (error) throw error;
 
-    // ឃ. ផ្ញើសារដំណឹង Telegram ទៅកាន់ថៅកែ
+    // សំឡេង Chime និងញ័រទូរស័ព្ទបញ្ជាក់
+    if (typeof playOrderChime === 'function') playOrderChime();
+    if (navigator.vibrate) navigator.vibrate([150, 80, 150]);
+
+    if (typeof kcAlert === 'function') {
+      await kcAlert({
+        title: "ចេញដំណើរជោគជ័យ! 🛵💨",
+        message: "ប្រព័ន្ធបានជូនដំណឹងទៅកាន់ភ្ញៀវ [" + custName + "] ថាអ្នកកំពុងធ្វើដំណើរទៅហើយ។ សូមបើកបរដោយសុវត្ថិភាព!",
+        type: "success"
+      });
+    } else {
+      showToast("🚀 កំពុងធ្វើដំណើរទៅផ្ទះភ្ញៀវ...", "success");
+    }
+
+    // 🔔 ផ្ញើ Telegram Alert ទៅកាន់ក្រុម
     try {
       var timeKhNow = new Date().toLocaleString('km-KH', { 
         timeZone: 'Asia/Phnom_Penh', 
@@ -2152,80 +836,26 @@ async function settleDepotDebtAction(depotId, remainingDebt, depotName) {
         timeStyle: 'short' 
       });
 
-      var tgMsg = "🏬 <b>[KC WATER - ទូទាត់ថ្លៃដើមសងដេប៉ូដៃគូរួចរាល់]</b>\n\n" +
-                  "🏢 <b>ដេប៉ូដៃគូ៖</b> <b>" + depotName + "</b>\n" +
-                  "💰 <b>ប្រាក់បានសង៖</b> <b>៛ " + Number(paidAmount).toLocaleString() + "</b>\n" +
-                  "✍️ <b>អ្នកកត់ត្រា៖</b> " + (currentUser.fullName || "Admin") + "\n" +
-                  "🕒 <b>ម៉ោង៖</b> " + timeKhNow;
+      var tgMsg = "🛵💨 <b>[KC WATER - អ្នកដឹកបានចេញដំណើរហើយ]</b>\n\n" +
+                  "🆔 <b>កូដកុម្ម៉ង់៖</b> <code>" + orderId + "</code>\n" +
+                  "👤 <b>អតិថិជន៖</b> " + custName + "\n" +
+                  "🛵 <b>អ្នកដឹក៖</b> " + (currentUser.fullName || "អ្នកដឹក KC") + "\n" +
+                  "🕒 <b>ម៉ោងចេញដំណើរ៖</b> " + timeKhNow;
 
+      var targetChatId = (telegramConfig && telegramConfig.driverChatId) ? telegramConfig.driverChatId : ((telegramConfig && telegramConfig.chatId) ? telegramConfig.chatId : '');
       if (typeof sendTelegramAlert === 'function') {
-        sendTelegramAlert(tgMsg);
+        sendTelegramAlert(tgMsg, targetChatId);
       }
     } catch(tgE) {}
 
-    // ង. រៀបចំសារ និងបង្ហាញផ្ទាំងជូនដំណឹង + ប៊ូតុងផ្ញើ Telegram ទៅម្ចាស់ដេប៉ូផ្ទាល់
-    var info = (typeof cachedDepotDebtsBreakdown !== 'undefined' && cachedDepotDebtsBreakdown[depotId]) ? cachedDepotDebtsBreakdown[depotId] : null;
-    var depotObj = (info && info.depot) ? info.depot : ((typeof activePartnerDepots !== 'undefined') ? activePartnerDepots.find(function(x) { return x.id === depotId; }) : null);
-    var cleanDepotPhone = depotObj ? String(depotObj.phone || '').replace(/[^0-9]/g, '') : '';
-    var newRemainingDebt = Math.max(0, parseFloat(remainingDebt || 0) - paidAmount);
-
-    if (cleanDepotPhone && typeof kcConfirm === 'function') {
-      var dateKhDepot = new Date().toLocaleString('km-KH', {
-        timeZone: 'Asia/Phnom_Penh',
-        dateStyle: 'short',
-        timeStyle: 'short'
-      });
-      var depotOwnerTgMsg = "💵 [KC WATER - ជូនដំណឹងការទូទាត់ប្រាក់រួចរាល់]\n" +
-                            "🏪 ដេប៉ូ៖ " + depotName + "\n" +
-                            "🕒 ម៉ោង៖ " + dateKhDepot + "\n" +
-                            "━━━━━━━━━━━━━━━━━━━━\n" +
-                            "📌 បំណុលមុនទូទាត់៖ ៛ " + Number(remainingDebt).toLocaleString() + "\n" +
-                            "✅ ប្រាក់បានទូទាត់សងលើកនេះ៖ ៛ " + Number(paidAmount).toLocaleString() + "\n" +
-                            (newRemainingDebt > 0
-                              ? ("🔴 បំណុលនៅសល់៖ ៛ " + Number(newRemainingDebt).toLocaleString() + "\n")
-                              : "🎉 ស្ថានភាព៖ ទូទាត់ដាច់រួចរាល់ (សល់ 0 ៛) ✅\n") +
-                            "━━━━━━━━━━━━━━━━━━━━\n" +
-                            "✍️ អ្នកទូទាត់៖ " + (currentUser.fullName || "Admin") + "\n" +
-                            "🙏 សូមបងជួយពិនិត្យទទួលប្រាក់ផង អរគុណ!";
-
-      try {
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-          navigator.clipboard.writeText(depotOwnerTgMsg);
-        }
-      } catch(cErr) {}
-
-      var sendTgToDepot = await kcConfirm({
-        title: "ទូទាត់ជោគជ័យ! 🎉",
-        message: "បានកត់ត្រាការសងប្រាក់ចំនួន ៛ " + Number(paidAmount).toLocaleString() + " ជូនដេប៉ូ [" + depotName + "] រួចរាល់!" + (newRemainingDebt > 0 ? ("\n🔴 បំណុលនៅសល់៖ ៛ " + Number(newRemainingDebt).toLocaleString()) : "\n✅ ទូទាត់ដាច់រួចរាល់ (សល់ 0 ៛)") + "\n\n📲 តើអ្នកចង់បើក Telegram ផ្ញើដំណឹងទូទាត់នេះទៅម្ចាស់ដេប៉ូ (" + depotObj.phone + ") ឥឡូវនេះទេ?",
-        type: "success",
-        confirmText: "📲 ផ្ញើ Telegram ប្រាប់ម្ចាស់ដេប៉ូ",
-        cancelText: "រួចរាល់ (បិទ)"
-      });
-
-      if (sendTgToDepot) {
-        var intlDepotPhone = cleanDepotPhone.startsWith('0')
-          ? ('855' + cleanDepotPhone.substring(1))
-          : (cleanDepotPhone.startsWith('855') ? cleanDepotPhone : ('855' + cleanDepotPhone));
-        var tgDirectUrl = "https://t.me/+" + intlDepotPhone + "?text=" + encodeURIComponent(depotOwnerTgMsg);
-        var tgAppScheme = "tg://resolve?phone=" + intlDepotPhone + "&text=" + encodeURIComponent(depotOwnerTgMsg);
-        var win = window.open(tgDirectUrl, '_blank');
-        if (!win || win.closed || typeof win.closed === 'undefined') {
-          window.location.href = tgAppScheme;
-        }
-        showToast("កំពុងបើក Telegram ទៅកាន់ម្ចាស់ដេប៉ូ " + depotObj.phone + "...", "info");
-      }
-    } else if (typeof kcAlert === 'function') {
-      await kcAlert({
-        title: "ទូទាត់ជោគជ័យ! 🎉",
-        message: "បានកត់ត្រាការសងប្រាក់ចំនួន ៛ " + Number(paidAmount).toLocaleString() + " ជូនដេប៉ូ [" + depotName + "] ចូលក្នុងបញ្ជីចំណាយរួចរាល់!",
-        type: "success"
-      });
-    } else {
-      showToast("បានទូទាត់សងដេប៉ូជោគជ័យ!", "success");
+    // Refresh ផ្ទាំងអ្នកដឹកឡើងវិញភ្លាមៗ
+    if (typeof renderCompanyDeliveriesModule === 'function') {
+      renderCompanyDeliveriesModule(false);
     }
-
-    // ច. ទាញទិន្នន័យបញ្ជីជំពាក់ឡើងវិញភ្លាមៗ
-    fetchPartnerDepotDebts();
+    var adminModal = document.getElementById('onlineOrdersAdminModal');
+    if (adminModal && !adminModal.classList.contains('hidden')) {
+      openOnlineOrdersModal();
+    }
 
   } catch(err) {
     if (typeof kcAlert === 'function') {
@@ -2234,4 +864,1543 @@ async function settleDepotDebtAction(depotId, remainingDebt, depotName) {
       showToast("កំហុស៖ " + err.message, "error");
     }
   }
+}
+
+// ==========================================================================
+// 🗺️ ២. មុខងារបើកផែនទី GOOGLE MAPS នាំផ្លូវ (មាន kcAlert ត្រឹមត្រូវ ១០០%)
+// ==========================================================================
+function openOrderMap(mapUrl) {
+  if (!mapUrl || String(mapUrl).trim() === "") {
+    if (typeof kcAlert === 'function') {
+      kcAlert({
+        title: "មិនមានទីតាំង!",
+        message: "ការកុម្ម៉ង់នេះមិនមានភ្ជាប់ GPS ឬអាសយដ្ឋានឡើយ!",
+        type: "warning"
+      });
+    } else {
+      showToast("មិនមានទីតាំង ឬអាសយដ្ឋានឡើយ!", "warning");
+    }
+    return;
+  }
+
+  var raw = String(mapUrl).trim();
+
+  // ១. បើមាន Link ផែនទី Google Maps ស្រាប់ (បើក Link នោះនាំផ្លូវភ្លាម)
+  var match = raw.match(/https?:\/\/[^\s]+/);
+  if (match) {
+    window.open(match[0], '_blank');
+    return;
+  }
+
+  // ២. បើជាអក្សរចំណាំ (ជម្រះអក្សរជាន់ផ្ទះ និងម៉ោងក្នុងវង់ក្រចក [...] ចេញសិន ដើម្បីកុំឱ្យវង្វេងលើ Google Maps)
+  var cleanAddress = raw.replace(/\[.*?\]/g, '').replace(/\|\s*ចំណាំ:?/g, '').trim();
+  if (!cleanAddress) cleanAddress = "ក្រុងប៉ោយប៉ែត";
+
+  var searchUrl = "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(cleanAddress + " ប៉ោយប៉ែត");
+  window.open(searchUrl, '_blank');
+}
+async function cancelOnlineOrder(orderId, custName) {
+  // 🌟 ប្រើ Pop-up ថ្មីរបស់ KC POS ពណ៌ក្រហមច្បាស់ៗ
+  var ok = await kcConfirm({
+    title: "បោះបង់ការកុម្ម៉ង់ទឹក",
+    message: "តើអ្នកពិតជាចង់បោះបង់ការកុម្ម៉ង់របស់ [" + custName + "] លេខកូដ [" + orderId + "] នេះមែនទេ?",
+    type: "danger",
+    confirmText: "យល់ព្រមបោះបង់"
+  });
+  if (!ok) return;
+
+  try {
+    const { error } = await supabaseClient
+      .from('orders')
+      .update({ status: 'Cancelled' })
+      .eq('order_id', orderId);
+
+    if (error) throw error;
+
+    showToast("បានបោះបង់ការកុម្ម៉ង់ជោគជ័យ!", "success");
+    openOnlineOrdersModal();
+  } catch(err) {
+    showToast("កំហុស៖ " + err.message, "error");
+  }
+}
+// ==========================================
+// 🛵 ផ្ទាំងបញ្ជាក់ការដឹកដល់ & ជ្រើសរើសវិធីបង់ប្រាក់ (CASH vs ABA)
+// ==========================================
+var activeDeliveryTaskData = null;
+
+function injectCompleteDeliveryModal() {
+  if (document.getElementById('completeDeliveryModal')) return;
+  var html = '<div id="completeDeliveryModal" class="fixed inset-0 z-[7500] flex items-center justify-center p-4 hidden overflow-y-auto">' +
+    '<div class="fixed inset-0 bg-slate-950/65 backdrop-blur-xs" onclick="closeCompleteDeliveryModal()"></div>' +
+    '<div class="bg-white rounded-3xl shadow-2xl z-10 w-full max-w-sm p-5 space-y-3.5 text-center relative border border-slate-100 animate-in zoom-in-95 duration-200 my-auto">' +
+      '<div class="w-14 h-14 mx-auto rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center text-2xl shadow-inner">' +
+        '<i class="fas fa-hand-holding-dollar"></i>' +
+      '</div>' +
+      '<div>' +
+        '<h3 class="font-black text-slate-900 text-base leading-snug">បញ្ជាក់ការដឹកដល់ & ប្រមូលប្រាក់</h3>' +
+        '<p id="cdmCustHint" class="text-xs text-slate-500 font-bold mt-0.5"></p>' +
+      '</div>' +
+
+      // ប្រអប់ទឹកប្រាក់សរុប
+      '<div class="p-3 bg-emerald-50 rounded-2xl border border-emerald-200 text-center">' +
+        '<span class="text-[10px] font-bold text-emerald-800 uppercase block">ទឹកប្រាក់ដែលត្រូវប្រមូល</span>' +
+        '<div id="cdmTotalText" class="text-xl font-black text-emerald-800 mt-0.5">0 ៛</div>' +
+      '</div>' +
+
+      // ជ្រើសរើសវិធីទូទាត់ជាក់ស្តែង (លុយសុទ្ធ vs ABA)
+      '<div class="space-y-1.5 text-left">' +
+        '<label class="text-[10px] font-bold text-slate-600 uppercase block">វិធីទូទាត់ប្រាក់ជាក់ស្តែង (Payment Method) *</label>' +
+        '<div class="grid grid-cols-2 gap-2">' +
+          '<label id="lblCdmPayCash" class="p-2.5 rounded-xl border-2 border-emerald-600 bg-emerald-50 flex items-center gap-2 cursor-pointer font-bold text-xs text-slate-900 transition">' +
+            '<input type="radio" name="cdm_pay" value="Cash" checked onchange="onCdmPayMethodChange(\'Cash\')" class="accent-emerald-600">' +
+            '<span>💵 លុយសុទ្ធ</span>' +
+          '</label>' +
+          '<label id="lblCdmPayAba" class="p-2.5 rounded-xl border-2 border-slate-200 bg-white flex items-center gap-2 cursor-pointer font-bold text-xs text-slate-700 hover:border-blue-300 transition">' +
+            '<input type="radio" name="cdm_pay" value="ABA" onchange="onCdmPayMethodChange(\'ABA\')" class="accent-blue-600">' +
+            '<span>📱 ស្កេន ABA</span>' +
+          '</label>' +
+        '</div>' +
+      '</div>' +
+
+      // ប៊ូតុងបើក QR ឱ្យភ្ញៀវស្កេន
+      '<div id="cdmAbaQrRow" class="hidden pt-1">' +
+        '<button type="button" onclick="openDriverAbaQrModal()" class="w-full py-2.5 bg-gradient-to-r from-red-600 to-pink-600 hover:opacity-95 text-white font-black text-xs rounded-xl shadow-xs flex items-center justify-center gap-1.5 active:scale-95 transition">' +
+          '<i class="fas fa-qrcode text-sm"></i> 📱 បង្ហាញ ABA KHQR ឱ្យភ្ញៀវស្កេន' +
+        '</button>' +
+      '</div>' +
+
+      // ប៊ូតុងបញ្ជាក់ និងបោះបង់
+      '<div class="grid grid-cols-2 gap-2 pt-2">' +
+        '<button type="button" onclick="closeCompleteDeliveryModal()" class="py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-xs active:scale-95 transition">បោះបង់</button>' +
+        '<button type="button" id="btnConfirmCompleteDelivery" onclick="executeFinalCompleteDelivery()" class="py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-black rounded-xl text-xs shadow-md active:scale-95 transition flex items-center justify-center gap-1">' +
+          '<i class="fas fa-check-circle"></i> ដឹកដល់រួចរាល់' +
+        '</button>' +
+      '</div>' +
+    '</div>' +
+  '</div>';
+
+  document.body.insertAdjacentHTML('beforeend', html);
+}
+
+function onCdmPayMethodChange(mode) {
+  var lblCash = document.getElementById('lblCdmPayCash');
+  var lblAba = document.getElementById('lblCdmPayAba');
+  var qrRow = document.getElementById('cdmAbaQrRow');
+
+  if (mode === 'ABA') {
+    lblAba.className = "p-2.5 rounded-xl border-2 border-blue-600 bg-blue-50 flex items-center gap-2 cursor-pointer font-bold text-xs text-blue-950 transition";
+    lblCash.className = "p-2.5 rounded-xl border-2 border-slate-200 bg-white flex items-center gap-2 cursor-pointer font-bold text-xs text-slate-700 transition";
+    if (qrRow) qrRow.classList.remove('hidden');
+  } else {
+    lblCash.className = "p-2.5 rounded-xl border-2 border-emerald-600 bg-emerald-50 flex items-center gap-2 cursor-pointer font-bold text-xs text-slate-900 transition";
+    lblAba.className = "p-2.5 rounded-xl border-2 border-slate-200 bg-white flex items-center gap-2 cursor-pointer font-bold text-xs text-slate-700 transition";
+    if (qrRow) qrRow.classList.add('hidden');
+  }
+}
+
+// 📱 មុខងារបើក ABA QR សម្រាប់អ្នកដឹក (គាំទ្រទាំងទាញតម្លៃអូតូ និងបញ្ជូនតម្លៃផ្ទាល់ + កម្រិត z-index ត្រឹមត្រូវ)
+function openDriverAbaQrModal(amount, custName) {
+  var total = (amount !== undefined && amount !== null && amount !== '') ? 
+              amount : (activeDeliveryTaskData ? (activeDeliveryTaskData.total || 0) : 0);
+  
+  var qrModal = document.getElementById('posKhqrModal');
+  var amtText = document.getElementById('posKhqrAmountText');
+  
+  if (qrModal && amtText) {
+    amtText.innerText = "៛ " + Number(total).toLocaleString();
+    qrModal.style.zIndex = '9000'; // 👈 រុញឱ្យខ្ពស់ជាងផ្ទាំងបញ្ជាក់ការដឹកដល់
+    qrModal.classList.remove('hidden');
+  }
+}
+
+function closeCompleteDeliveryModal() {
+  var modal = document.getElementById('completeDeliveryModal');
+  if (modal) modal.classList.add('hidden');
+  activeDeliveryTaskData = null;
+}
+
+// 🚀 មុខងារបើកផ្ទាំងបញ្ជាក់ការដឹកដល់
+async function completeOnlineOrder(orderId, custName, total, itemsText, driverName, payMethod) {
+  injectCompleteDeliveryModal();
+  activeDeliveryTaskData = {
+    orderId: orderId,
+    custName: custName,
+    total: total,
+    itemsText: itemsText,
+    driverName: driverName,
+    payMethod: payMethod
+  };
+
+  document.getElementById('cdmCustHint').innerText = "អតិថិជន៖ [" + custName + "] | កូដ៖ " + orderId;
+  document.getElementById('cdmTotalText').innerText = "៛ " + Number(total).toLocaleString();
+
+  var isDefaultAba = (String(payMethod || '').indexOf('ABA') !== -1);
+  var radioCash = document.querySelector('input[name="cdm_pay"][value="Cash"]');
+  var radioAba = document.querySelector('input[name="cdm_pay"][value="ABA"]');
+
+  if (isDefaultAba && radioAba) {
+    radioAba.checked = true;
+    onCdmPayMethodChange('ABA');
+  } else if (radioCash) {
+    radioCash.checked = true;
+    onCdmPayMethodChange('Cash');
+  }
+
+  document.getElementById('completeDeliveryModal').classList.remove('hidden');
+}
+
+// 💾 មុខងារកត់ត្រាការដឹកដល់ បំបែកទំនិញ & កាត់ស្តុកសំបកធុង+ទំនិញជាក់លាក់ ១០០% (V2.0)
+async function executeFinalCompleteDelivery() {
+  if (!activeDeliveryTaskData) return;
+
+  var task = activeDeliveryTaskData;
+  var orderId = task.orderId;
+  var custName = task.custName;
+  var total = parseFloat(task.total || 0);
+  var itemsText = task.itemsText || '';
+  var driverName = task.driverName || (currentUser.fullName || 'KC WATER');
+
+  var checkedRadio = document.querySelector('input[name="cdm_pay"]:checked');
+  var actualPayMethod = checkedRadio ? checkedRadio.value : 'Cash';
+  var payTextLabel = (actualPayMethod === 'ABA') ? 'ស្កេន ABA KHQR' : 'លុយសុទ្ធ (Cash)';
+
+  var btn = document.getElementById('btnConfirmCompleteDelivery');
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = '<i class="fas fa-spinner fa-spin mr-1"></i> កំពុងកត់ត្រា...';
+  }
+
+  try {
+    // ១. Update ស្ថានភាពទៅជា Delivered ក្នុងតារាង Orders (ការពារកុំឱ្យកត់ត្រាស្ទួន ២ ដង)
+    const { data: updatedOrders, error: ordErr } = await supabaseClient
+      .from('orders')
+      .update({
+        status: 'Delivered',
+        payment_method: payTextLabel
+      })
+      .eq('order_id', orderId)
+      .neq('status', 'Delivered')
+      .neq('status', 'Cancelled')
+      .select('order_id');
+
+    if (ordErr) throw ordErr;
+
+    if (!updatedOrders || updatedOrders.length === 0) {
+      closeCompleteDeliveryModal();
+      showToast("ការកុម្ម៉ង់នេះត្រូវបានបញ្ចប់ ឬបោះបង់រួចហើយ!", "info");
+      if (currentUser && currentUser.type === 'CompanyDriver' && typeof renderCompanyDeliveriesModule === 'function') {
+        renderCompanyDeliveriesModule(false);
+      }
+      var adminM = document.getElementById('onlineOrdersAdminModal');
+      if (adminM && !adminM.classList.contains('hidden')) openOnlineOrdersModal();
+      return;
+    }
+
+    // ២. ធានាថាមានទិន្នន័យទំនិញស្រស់ៗពី Database ដើម្បីពិនិត្យស្តុក
+    if (!allProducts || allProducts.length === 0) {
+      const { data: pList } = await supabaseClient.from('products').select('*');
+      if (pList) allProducts = pList;
+    }
+
+    // ៣. បំបែកទំនិញបញ្ចូលក្នុង Transactions (ស្គាល់ទាំងទំនិញ Free និងសំបកធុងថ្មី)
+    var tid = "TR-" + new Date().getTime();
+    var rowsToInsert = [];
+    var totalAllocated = 0;
+    var stockDeductionQueue = [];
+
+    var rateU = (typeof exchangeRateUSD !== 'undefined') ? exchangeRateUSD : 4100;
+    var rateT = (typeof exchangeRateTHB !== 'undefined') ? exchangeRateTHB : 115;
+
+    var onlineDiscMap = {};
+    try {
+      const { data: discRows } = await supabaseClient.from('settings').select('key, value').like('key', 'DISC_%');
+      (discRows || []).forEach(function(r) {
+        onlineDiscMap[r.key.replace('DISC_', '')] = Math.max(0, Math.round(parseFloat(r.value || 0)));
+      });
+    } catch(e) {}
+
+    var itemParts = String(itemsText).split(',');
+    itemParts.forEach(function(partStr) {
+      var rawPart = partStr.trim();
+      if (!rawPart) return;
+
+      // ✅ កាត់យកតែ " x ចំនួន" នៅខាងចុងបំផុត (ការពារឈ្មោះទំនិញមានអក្សរ x)
+      var m = rawPart.match(/^(.*)\s+x\s*(\d+(?:\.\d+)?)$/i);
+      var rawName = m ? m[1].trim() : rawPart;
+      var qty = m ? parseFloat(m[2].trim() || 1) : 1;
+      if (isNaN(qty) || qty <= 0) qty = 1;
+
+      // 🎁 ឆែកមើលថាតើជាកាដូថែម Free ឬជាសំបកធុង
+      var isFreeGift = rawName.includes('[Free]') || rawName.includes('🎁') || rawName.includes('កាដូ');
+      
+      // 🧹 សម្អាត Emoji និងពាក្យបន្ថែម ដើម្បីស្វែងរកឈ្មោះទំនិញពិតប្រាកដក្នុង Database
+      var cleanName = rawName
+        .replace(/🎁\s*\[Free\]/gi, '')
+        .replace(/\[Free\]/gi, '')
+        .replace(/\[កាដូថែម Free\]/gi, '')
+        .replace(/🛢️/gi, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+
+      // ស្វែងរកទំនិញក្នុងស្តុក (ស្វែងរកទាំងចំឈ្មោះ និងធៀបអក្សរតូចធំ)
+      var matchedProd = allProducts.find(function(p) {
+        var pNameClean = (p.name || '').replace(/\s+/g, ' ').trim().toLowerCase();
+        return pNameClean === cleanName.toLowerCase();
+      });
+
+      // បើជាសំបកធុង ហើយមិនទាន់រកឃើញ ស្វែងរកតាមពាក្យគន្លឹះ "សំបក"
+      if (!matchedProd && (cleanName.includes('សំបក') || cleanName.includes('ធុង'))) {
+        matchedProd = allProducts.find(function(p) {
+          var pName = (p.name || '').toLowerCase();
+          if (cleanName.includes('ខៀវ')) return pName.includes('សំបក') && pName.includes('ខៀវ');
+          if (cleanName.includes('ស')) return pName.includes('សំបក') && pName.includes('ស');
+          return false;
+        });
+      }
+
+      // 💵 បំប្លែងតម្លៃទំនិញ (USD/THB) ចេញជាប្រាក់រៀល (KHR) បង្គត់ឡើងដល់ខ្ទង់ ១០០៛ ឱ្យត្រូវតាមវិក្កយបត្រភ្ញៀវ ១០០%
+      var rawOnlinePrice = matchedProd ? parseFloat(matchedProd.online_price || matchedProd.price || 0) : 0;
+      var prodCurr = matchedProd ? (matchedProd.currency || 'KHR').toUpperCase() : 'KHR';
+      var unitPriceKhr = 0;
+      if (prodCurr === 'USD') unitPriceKhr = Math.ceil(Math.round(rawOnlinePrice * rateU) / 100) * 100;
+      else if (prodCurr === 'THB') unitPriceKhr = Math.ceil(Math.round(rawOnlinePrice * rateT) / 100) * 100;
+      else unitPriceKhr = Math.ceil(Math.round(rawOnlinePrice) / 100) * 100;
+
+      var prodDiscKhr = (matchedProd && onlineDiscMap[matchedProd.id]) ? onlineDiscMap[matchedProd.id] : 0;
+      if (prodDiscKhr > 0 && unitPriceKhr > 0) {
+        unitPriceKhr = Math.max(0, Math.ceil((unitPriceKhr - prodDiscKhr) / 100) * 100);
+      }
+
+      var unitPrice = isFreeGift ? 0 : unitPriceKhr;
+      var lineTotal = unitPrice * qty;
+      totalAllocated += lineTotal;
+
+      var finalDisplayName = isFreeGift ? 
+        ("🎁 [Free] " + (matchedProd ? matchedProd.name : cleanName)) : 
+        (matchedProd ? matchedProd.name : rawName);
+
+      rowsToInsert.push({
+        transaction_id: tid,
+        customer_name: custName,
+        product_name: finalDisplayName,
+        qty: qty,
+        price: unitPrice,
+        currency: "KHR",
+        total: lineTotal,
+        paid_khr: lineTotal,
+        recorded_by: driverName ? (driverName + " (អ្នកដឹក)") : "Admin",
+        status: "Paid",
+        payment_method: actualPayMethod
+      });
+
+      // កត់ត្រាចូលបញ្ជីកាត់ស្តុកផ្ទាល់ជាមួយ Product ID (ការពារកុំឱ្យច្រឡំ)
+      if (matchedProd && matchedProd.type === 'ទិញគេ') {
+        stockDeductionQueue.push({
+          product: matchedProd,
+          qty: qty
+        });
+      }
+    });
+    
+    // 🛵 គណនាថ្លៃដឹកជញ្ជូនជាក់ស្តែង (បើមាននៅសល់ពីតម្លៃទំនិញ និងសំបកធុង)
+    var diff = total - totalAllocated;
+    if (diff > 0) {
+      rowsToInsert.push({
+        transaction_id: tid,
+        customer_name: custName,
+        product_name: "សេវាដឹកជញ្ជូនដល់ផ្ទះ (Delivery Fee)",
+        qty: 1,
+        price: diff,
+        currency: "KHR",
+        total: diff,
+        paid_khr: diff,
+        recorded_by: driverName ? (driverName + " (អ្នកដឹក)") : "Admin",
+        status: "Paid",
+        payment_method: actualPayMethod
+      });
+    }
+
+    // ៤. កត់ត្រាប្រតិបត្តិការលក់ចូលតារាង Transactions
+    if (rowsToInsert.length > 0) {
+      const { error: insErr } = await supabaseClient.from('transactions').insert(rowsToInsert);
+      if (insErr) throw insErr;
+    }
+
+    // 📦 ៥. កាត់ស្តុកទំនិញទិញគេ និងសំបកធុងផ្ទាល់តាម RPC ធានាត្រឹមត្រូវ ១០០% (មិនជាន់ស្តុកគ្នា)
+    for (var k = 0; k < stockDeductionQueue.length; k++) {
+      var itemToDeduct = stockDeductionQueue[k];
+      var prod = itemToDeduct.product;
+      var deductQty = parseFloat(itemToDeduct.qty || 0);
+      if (deductQty <= 0) continue;
+
+      const { data: newStockVal, error: stkErr } = await supabaseClient.rpc('adjust_product_stock', {
+        p_token: (currentUser && currentUser.sessionToken) ? currentUser.sessionToken : '',
+        p_product_id: prod.id,
+        p_delta: -Math.abs(deductQty)
+      });
+      if (!stkErr && newStockVal !== null && newStockVal !== undefined) {
+        prod.stock = parseFloat(newStockVal);
+      } else {
+        var updatedStock = Math.max(0, parseFloat(prod.stock || 0) - deductQty);
+        await supabaseClient.from('products').update({ stock: updatedStock }).eq('id', prod.id);
+        prod.stock = updatedStock;
+      }
+    }
+
+    // ៦. បិទផ្ទាំងបញ្ជាក់ការដឹក
+    closeCompleteDeliveryModal();
+    showToast("បានកត់ត្រាការដឹកដល់ និងកាត់ស្តុកជោគជ័យ!", "success");
+
+    // ៧. 🧾 បង្កើតវិក្កយបត្រឌីជីថល Pop-up
+    if (typeof generateReceiptImage === 'function') {
+      try {
+        generateReceiptImage(tid, custName, total, total, rowsToInsert, "វិក្កយបត្រដឹកជញ្ជូន (DELIVERY RECEIPT)");
+      } catch(rcpErr) {
+        console.warn("Receipt generation warning:", rcpErr);
+      }
+    }
+
+    // ៨. សំឡេង Chime & បាញ់កាំជ្រួច
+    if (typeof playOrderChime === 'function') playOrderChime();
+    if (typeof confetti === 'function') confetti({ particleCount: 120, spread: 80 });
+
+    // ៩. 🔄 Refresh ផ្ទាំង Admin + អ្នកដឹកភ្លាមៗ
+    if (currentUser && currentUser.type === 'CompanyDriver') {
+      if (typeof renderCompanyDeliveriesModule === 'function') renderCompanyDeliveriesModule(false);
+    }
+    var adminModal = document.getElementById('onlineOrdersAdminModal');
+    if (adminModal && !adminModal.classList.contains('hidden')) {
+      openOnlineOrdersModal();
+    }
+    if (typeof checkPendingOnlineOrdersBadge === 'function') checkPendingOnlineOrdersBadge();
+    if (typeof loadOnlineHubOrdersTab === 'function') loadOnlineHubOrdersTab();
+    if (typeof fetchOnlineAuditOrders === 'function') fetchOnlineAuditOrders();
+
+    // ១០. ផ្ញើ Telegram Alert ទៅថៅកែ
+    try {
+      var tgMsg = "✅ <b>[KC WATER - ដឹកជញ្ជូនដល់ & ប្រមូលប្រាក់ជោគជ័យ!]</b>\n\n" +
+                  "🆔 <b>កូដកុម្ម៉ង់៖</b> <code>" + orderId + "</code>\n" +
+                  "👤 <b>អតិថិជន៖</b> " + custName + "\n" +
+                  "🛵 <b>អ្នកដឹក៖</b> " + driverName + "\n" +
+                  "📦 <b>ទំនិញ៖</b> " + itemsText + "\n" +
+                  "💵 <b>វិធីទូទាត់ជាក់ស្តែង៖</b> <b>" + payTextLabel + "</b>\n" +
+                  "💰 <b>ប្រាក់ទទួលបាន៖</b> <b>៛ " + Number(total).toLocaleString() + "</b>\n" +
+                  "🕒 <b>ម៉ោង៖</b> " + new Date().toLocaleTimeString('km-KH');
+      sendTelegramAlert(tgMsg);
+    } catch(tgE) {}
+
+    // 🌟 បង្ហាញផ្ទាំង kcAlert ស្តង់ដារជូនដំណឹង
+    if (typeof kcAlert === 'function') {
+      kcAlert({
+        title: "ដឹកជញ្ជូនជោគជ័យ! 🎉",
+        message: "ការកុម្ម៉ង់ [" + orderId + "] របស់ " + custName + " ទឹកប្រាក់ ៛ " + Number(total).toLocaleString() + " ត្រូវបានកត់ត្រា និងកាត់ស្តុកជោគជ័យ!",
+        type: "success",
+        confirmText: "យល់ព្រម"
+      });
+    }
+
+  } catch(err) {
+    showToast("កំហុស៖ " + err.message, "error");
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = '<i class="fas fa-check-circle"></i> ដឹកដល់រួចរាល់';
+    }
+  }
+}
+
+// 🖼️ មុខងារបើកមើលរូបថតមុខផ្ទះភ្ញៀវប្រកបដោយសុវត្ថិភាព ១០០% (លែងបាត់ប៊ូតុងទៀតហើយ)
+function viewOrderHousePhotoById(orderId) {
+  var item = safeOrderPhotoStore[orderId];
+  if (!item || !item.url) {
+    showToast("ការកុម្ម៉ង់នេះមិនមានភ្ជាប់រូបថតមុខផ្ទះឡើយ!", "info");
+    return;
+  }
+  var safeUrl = String(item.url).trim();
+  if (!safeUrl.startsWith('data:image/') && !safeUrl.startsWith('https://') && !safeUrl.startsWith('http://')) {
+    showToast("ទម្រង់រូបភាពមិនត្រឹមត្រូវ!", "error");
+    return;
+  }
+  var existing = document.getElementById('orderHousePhotoModal');
+  if (existing) existing.remove();
+
+  var html = '<div id="orderHousePhotoModal" class="fixed inset-0 z-[8000] flex items-center justify-center p-4 overflow-y-auto">' +
+    '<div class="fixed inset-0 bg-slate-950/75 backdrop-blur-xs" onclick="document.getElementById(\'orderHousePhotoModal\').remove()"></div>' +
+    '<div class="bg-white rounded-3xl shadow-2xl z-10 w-full max-w-sm overflow-hidden p-4 space-y-3 relative border text-center animate-in zoom-in-95 duration-200 my-auto max-h-[90dvh] flex flex-col">' +
+      '<div class="flex justify-between items-center border-b pb-2">' +
+        '<div class="text-left">' +
+          '<b class="text-xs sm:text-sm text-slate-900 flex items-center gap-1.5"><i class="fas fa-house-chimney text-emerald-600"></i> រូបថតមុខផ្ទះ / ច្រកចូល</b>' +
+          '<p class="text-[10px] text-slate-500 font-bold mt-0.5">អតិថិជន៖ ' + escapeHtml(item.name) + ' (កូដ: ' + escapeHtml(orderId) + ')</p>' +
+        '</div>' +
+        '<button type="button" onclick="document.getElementById(\'orderHousePhotoModal\').remove()" class="w-8 h-8 rounded-full bg-slate-100 text-slate-500 hover:text-slate-800 text-lg font-bold flex items-center justify-center">&times;</button>' +
+      '</div>' +
+      '<div class="rounded-2xl overflow-hidden border border-slate-200 bg-slate-50 flex items-center justify-center max-h-[58vh]">' +
+        '<img src="' + escapeHtml(safeUrl) + '" class="w-full h-auto object-contain max-h-[58vh] rounded-xl shadow-xs" alt="House Photo">' +
+      '</div>' +
+      '<button type="button" onclick="document.getElementById(\'orderHousePhotoModal\').remove()" class="w-full py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs rounded-xl transition">បិទផ្ទាំងរូបភាព</button>' +
+    '</div>' +
+  '</div>';
+  document.body.insertAdjacentHTML('beforeend', html);
+}
+
+// 🔄 ចាប់ផ្តើមដំណើរការស្កេន Realtime ពេលបើកទំព័រ (កូដស្តង់ដារ គ្មានស្ទួន)
+window.addEventListener('load', function() {
+  var navBtn = document.getElementById('navOnlineOrdersBtn');
+  if (navBtn) {
+    navBtn.onclick = openOnlineOrdersModal;
+  }
+  checkPendingOnlineOrdersBadge();
+  initOrdersRealtimeListener();
+});
+
+// ==========================================================================
+// 🛵 ២. ផ្ទាំងបេសកកម្មរបស់អ្នកដឹក («បេសកកម្មដឹកទឹករបស់ខ្ញុំថ្ងៃនេះ» + សុវត្ថិភាព XSS)
+// ==========================================================================
+async function renderCompanyDeliveriesModule(isSilentRefresh) {
+  var area = document.getElementById('contentArea');
+  if (!area) return;
+
+  var driverName = (currentUser && currentUser.fullName) ? currentUser.fullName : '';
+  var existingContainer = document.getElementById('driverOrdersContainer');
+
+  if (!existingContainer || !isSilentRefresh) {
+    area.innerHTML = '<div class="w-full max-w-2xl mx-auto space-y-3.5 px-1 sm:px-2">' +
+      '<div class="flex justify-between items-center bg-white p-3.5 sm:p-4 rounded-2xl border shadow-sm">' +
+        '<div>' +
+          '<h2 class="text-base sm:text-lg font-black text-slate-900 flex items-center gap-2">' +
+            '<i class="fas fa-motorcycle text-emerald-600"></i>' +
+            '<span>បេសកកម្មដឹកទឹករបស់ខ្ញុំថ្ងៃនេះ</span>' +
+          '</h2>' +
+          '<p class="text-[11px] text-slate-500 mt-0.5">អ្នកដឹកជញ្ជូន៖ <b class="text-emerald-800">' + escapeHtml(driverName) + '</b></p>' +
+        '</div>' +
+        '<button onclick="renderCompanyDeliveriesModule(false)" class="px-3.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 rounded-xl text-xs font-bold border border-emerald-200 active:scale-95 transition flex items-center gap-1.5 shadow-2xs">' +
+          '<i class="fas fa-sync-alt"></i> Refresh' +
+        '</button>' +
+      '</div>' +
+      '<div id="driverDailySummaryBox" class="grid grid-cols-3 gap-2 text-center text-xs"></div>' +
+      '<div id="driverOrdersContainer" class="space-y-3">' +
+        '<div class="text-center py-10 text-slate-400 italic text-xs">' +
+          '<i class="fas fa-spinner fa-spin mr-1.5 text-emerald-600 text-base"></i> កំពុងទាញយកការងារដឹកជញ្ជូន...' +
+        '</div>' +
+      '</div>' +
+    '</div>';
+  }
+
+  var container = document.getElementById('driverOrdersContainer');
+  var summaryBox = document.getElementById('driverDailySummaryBox');
+
+  try {
+    var todayStr = getCambodiaToday();
+    var todayQueryStart = todayStr + 'T00:00:00+07:00';
+
+    const { data: list, error } = await supabaseClient
+      .from('orders')
+      .select('*')
+      .in('status', ['Assigned', 'Departed'])
+      .ilike('driver_name', driverName.trim())
+      .order('created_at', { ascending: false });
+
+    if (error) throw error;
+
+    var deliveredCount = 0;
+    var cashToHandover = 0;
+    var abaCollected = 0;
+
+    const { data: driverTransToday } = await supabaseClient
+      .from('transactions')
+      .select('*')
+      .ilike('recorded_by', driverName.trim() + '%')
+      .gte('created_at', todayQueryStart);
+
+    var countedTransIds = new Set();
+    (driverTransToday || []).forEach(function(t) {
+      if (isTodayInCambodia(t.created_at)) {
+        var tid = t.transaction_id || t.id;
+        if (!countedTransIds.has(tid)) {
+          countedTransIds.add(tid);
+          deliveredCount++;
+        }
+        var amt = parseFloat(t.paid_khr || t.total || 0);
+        if (t.payment_method === 'ABA') {
+          abaCollected += amt;
+        } else {
+          cashToHandover += amt;
+        }
+      }
+    });
+
+    if (summaryBox) {
+      summaryBox.innerHTML = '<div class="p-2.5 bg-emerald-50 border border-emerald-200 rounded-2xl shadow-2xs">' +
+        '<span class="text-[10px] text-emerald-700 font-bold block">💵 លុយសុទ្ធក្នុងដៃ</span>' +
+        '<b class="text-xs sm:text-sm font-black text-emerald-950">៛ ' + cashToHandover.toLocaleString() + '</b>' +
+      '</div>' +
+      '<div class="p-2.5 bg-blue-50 border border-blue-200 rounded-2xl shadow-2xs">' +
+        '<span class="text-[10px] text-blue-700 font-bold block">📱 ស្កេន ABA</span>' +
+        '<b class="text-xs sm:text-sm font-black text-blue-950">៛ ' + abaCollected.toLocaleString() + '</b>' +
+      '</div>' +
+      '<div class="p-2.5 bg-amber-50 border border-amber-200 rounded-2xl shadow-2xs">' +
+        '<span class="text-[10px] text-amber-800 font-bold block">🎉 ជោគជ័យថ្ងៃនេះ</span>' +
+        '<b class="text-xs sm:text-sm font-black text-amber-950">' + deliveredCount + ' ជើង</b>' +
+      '</div>';
+    }
+
+    if (!list || list.length === 0) {
+      if (container) {
+        container.innerHTML = '<div class="p-8 text-center bg-white rounded-3xl border border-slate-200 space-y-2">' +
+          '<div class="w-14 h-14 mx-auto rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center text-2xl shadow-inner">' +
+            '<i class="fas fa-circle-check"></i>' +
+          '</div>' +
+          '<b class="text-slate-800 text-sm block">គ្មានការងារដឹកទឹកដែលនៅសល់ឡើយ!</b>' +
+          '<p class="text-xs text-slate-400">រាល់ការកុម្ម៉ង់ដែល Admin ចាត់ចែងឱ្យអ្នក នឹងបង្ហាញនៅទីនេះភ្លាមៗ។</p>' +
+        '</div>';
+      }
+      return;
+    }
+
+    var html = '';
+    list.forEach(function(task) {
+      var isDeparted = (task.status === 'Departed');
+
+      // 🛡️ ចម្រាញ់ទិន្នន័យការពារមេរោគ XSS លើទូរស័ព្ទអ្នកដឹក
+      var safeCustomerName = escapeHtml(task.customer_name || 'អតិថិជន');
+      var safeOrderId = escapeHtml(task.order_id || '');
+      var safeBarrelSwap = escapeHtml(task.barrel_swap || 'មានសំបកដូរ');
+      var safePayMethod = escapeHtml(task.payment_method || 'COD');
+
+      var cleanPhone = String(task.phone || '').replace(/[^0-9]/g, '');
+      var safeNameForJs = escapeJsAttr(task.customer_name || '');
+      var rawLoc = (task.location_url || task.address || '').trim();
+      var timeStr = new Date(task.created_at).toLocaleString('km-KH', { 
+        timeZone: 'Asia/Phnom_Penh', 
+        dateStyle: 'short', 
+        timeStyle: 'short' 
+      });
+
+      if (task.photo_url) {
+        storeOrderPhoto(task.order_id, task.photo_url, task.customer_name);
+      }
+
+      var intlPhone = cleanPhone.startsWith('0') ? ('855' + cleanPhone.substring(1)) : ('855' + cleanPhone);
+      var tgChatLink = "https://t.me/+" + intlPhone;
+
+      var departActionHtml = '';
+      if (!isDeparted) {
+        departActionHtml = '<button type="button" onclick="markOrderAsDeparted(\'' + task.order_id + '\', \'' + safeNameForJs + '\')" class="w-full py-2.5 bg-gradient-to-r from-blue-600 to-indigo-700 hover:opacity-95 text-white rounded-2xl font-black text-xs shadow-md flex items-center justify-center gap-1.5 active:scale-95 transition">' +
+          '<i class="fas fa-motorcycle text-sm"></i> 🚀 ចុចចេញដំណើរ (Start Delivery)' +
+        '</button>';
+      } else {
+        departActionHtml = '<div class="p-2 bg-blue-50 border border-blue-200 rounded-xl text-center text-blue-900 font-black text-xs flex items-center justify-center gap-1.5">' +
+          '<i class="fas fa-route text-blue-600 animate-pulse"></i> 🛵💨 កំពុងធ្វើដំណើរទៅផ្ទះភ្ញៀវ...' +
+        '</div>';
+      }
+
+      html += '<div class="bg-white p-4 rounded-3xl border-2 ' + (isDeparted ? 'border-blue-400 bg-blue-50/10' : 'border-emerald-400') + ' shadow-md space-y-3 animate-in zoom-in duration-200">' +
+        '<div class="flex justify-between items-start border-b border-slate-100 pb-2.5">' +
+          '<div>' +
+            '<div class="flex items-center gap-1.5">' +
+              '<b class="text-sm font-black text-slate-900"><i class="fas fa-user-circle text-emerald-600 mr-1"></i>' + safeCustomerName + '</b>' +
+              (isDeparted ? 
+                '<span class="px-2 py-0.5 rounded-full text-[9px] font-black bg-blue-100 text-blue-900 border border-blue-200 animate-pulse">🛵 កំពុងធ្វើដំណើរ</span>' : 
+                '<span class="px-2 py-0.5 rounded-full text-[9px] font-black bg-emerald-100 text-emerald-900 border border-emerald-200">📦 រៀបចំរួចរាល់</span>') +
+            '</div>' +
+            '<div class="text-[10px] text-slate-400 font-mono mt-0.5">កូដ៖ ' + safeOrderId + ' | ម៉ោង៖ ' + timeStr + '</div>' +
+          '</div>' +
+          '<div class="text-right">' +
+            '<div class="text-sm font-black text-emerald-700">៛ ' + Number(task.total || 0).toLocaleString() + '</div>' +
+            '<span class="text-[10px] font-bold text-slate-500">' + safePayMethod + '</span>' +
+          '</div>' +
+        '</div>' +
+
+        // 📦 មុខទំនិញជាជួរឈរ (Vertical List) + រូបភាពទំនិញ
+        '<div class="bg-emerald-50/60 p-3 rounded-2xl border border-emerald-200/80 space-y-1.5 text-xs text-slate-700">' +
+          '<div>' +
+            '<span class="text-emerald-900 font-bold text-[11px] block mb-1">📦 មុខទំនិញត្រូវដឹក៖</span>' +
+            formatOrderItemsVerticalListHTML(task.items) +
+          '</div>' +
+          '<div class="flex items-center gap-1.5 text-[11px] pt-1 border-t border-emerald-200/60">' +
+            '<span class="text-slate-400 font-bold whitespace-nowrap">🛢️ សំបកធុង៖</span>' +
+            '<span class="font-bold text-emerald-700">' + safeBarrelSwap + '</span>' +
+          '</div>' +
+          formatOrderLocationBadgeHTML(rawLoc) +
+        '</div>' +
+
+        '<div class="grid grid-cols-2 sm:grid-cols-5 gap-2 pt-1 text-xs">' +
+          '<button type="button" onclick="openOrderPickupManifestModal(\'' + task.order_id + '\')" class="py-2 px-2 bg-rose-50 hover:bg-rose-100 text-rose-900 rounded-xl font-black border border-rose-300 shadow-2xs flex items-center justify-center gap-1 active:scale-95 transition">' +
+            '<i class="fas fa-boxes-packing text-rose-600"></i> យកអីវ៉ាន់' +
+          '</button>' +
+
+          (cleanPhone ? 
+          '<a href="tel:' + cleanPhone + '" class="py-2 px-2 bg-blue-50 hover:bg-blue-100 text-blue-900 rounded-xl font-bold border border-blue-200 shadow-2xs flex items-center justify-center gap-1 active:scale-95 transition" style="text-decoration:none;">' +
+            '<i class="fas fa-phone text-blue-600"></i> ខល' +
+          '</a>' : '') +
+
+          (cleanPhone ? 
+          '<a href="' + tgChatLink + '" target="_blank" class="py-2 px-2 bg-sky-50 hover:bg-sky-100 text-sky-900 rounded-xl font-bold border border-sky-300 shadow-2xs flex items-center justify-center gap-1 active:scale-95 transition" style="text-decoration:none;">' +
+            '<i class="fab fa-telegram text-sky-600"></i> Telegram' +
+          '</a>' : '') +
+
+          (rawLoc ? 
+          '<button type="button" onclick="openOrderMap(\'' + escapeJsAttr(rawLoc) + '\')" class="py-2 px-2 bg-blue-50 hover:bg-blue-100 text-blue-800 rounded-xl font-bold border border-blue-200 shadow-2xs flex items-center justify-center gap-1 active:scale-95 transition">' +
+            '<i class="fas fa-map-location-dot text-blue-600"></i> ផែនទី' +
+          '</button>' : '') +
+
+          (task.photo_url ? 
+          '<button type="button" onclick="viewOrderHousePhotoById(\'' + task.order_id + '\')" class="py-2 px-2 bg-amber-50 hover:bg-amber-100 text-amber-900 rounded-xl font-bold border border-amber-300 shadow-2xs flex items-center justify-center gap-1 active:scale-95 transition">' +
+            '<i class="fas fa-camera text-amber-600"></i> រូបផ្ទះ' +
+          '</button>' : '') +
+        '</div>' +
+
+        departActionHtml +
+
+        '<button type="button" onclick="completeOnlineOrder(\'' + escapeJsAttr(task.order_id) + '\', \'' + safeNameForJs + '\', ' + (Number(task.total) || 0) + ', \'' + escapeJsAttr(task.items || '') + '\', \'' + escapeJsAttr(driverName) + '\', \'' + escapeJsAttr(task.payment_method || 'COD') + '\')" class="w-full py-3.5 bg-gradient-to-r from-emerald-600 to-green-700 hover:from-emerald-700 text-white rounded-2xl font-black text-xs sm:text-sm shadow-md flex items-center justify-center gap-2 active:scale-95 transition">' +
+          '<i class="fas fa-check-circle text-base"></i> ដឹកដល់ហើយ & ប្រមូលលុយរួច' +
+        '</button>' +
+      '</div>';
+    });
+
+    if (container) container.innerHTML = html;
+  } catch(e) {
+    if (container) container.innerHTML = '<div class="p-4 text-center text-red-500 font-bold text-xs">កំហុស៖ ' + e.message + '</div>';
+  }
+}
+
+// ==========================================
+// 🌐 ផ្ទាំងមជ្ឈមណ្ឌលលក់ ONLINE ពេញលេញ (ONLINE HUB - 3 IN 1)
+// ==========================================
+var activeOnlineHubTab = 'ORDERS';
+var onlineAuditSearchKeyword = '';
+
+function renderOnlineHubModule() {
+  var area = document.getElementById('contentArea');
+  if (!area) return;
+
+  // 🖥️ ប្រើ w-full max-w-[1600px] ដើម្បីឱ្យពេញអេក្រង់កុំព្យូទ័រស្មើស្អាត
+  area.innerHTML = '<div class="w-full max-w-[1600px] mx-auto space-y-3.5 px-1 sm:px-2">' +
+    '<div class="flex flex-col sm:flex-row justify-between items-start sm:items-center bg-white p-3.5 sm:p-4 rounded-3xl border shadow-sm gap-2">' +
+      '<div>' +
+        '<h2 class="text-base sm:text-lg font-black text-slate-900 flex items-center gap-2">' +
+          '<i class="fas fa-globe text-emerald-600"></i>' +
+          '<span>មជ្ឈមណ្ឌលគ្រប់គ្រង ONLINE (Online Hub)</span>' +
+        '</h2>' +
+        '<p class="text-[11px] text-slate-500 mt-0.5">តាមដានការកុម្ម៉ង់, ប្រវត្តិលក់, ដោះស្រាយវិវាទ និងទំនិញលើ Web</p>' +
+      '</div>' +
+      '<div class="self-end sm:self-auto">' +
+        '<a href="https://kcwater-live.vercel.app" target="_blank" class="px-3.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 rounded-xl text-xs font-black border border-emerald-300 shadow-2xs flex items-center gap-1.5 active:scale-95 transition" style="text-decoration:none;">' +
+          '<i class="fas fa-arrow-up-right-from-square text-xs"></i> 🌐 បើកមើល Web ភ្ញៀវ' +
+        '</a>' +
+      '</div>' +
+    '</div>' +
+
+    // ២. របារប្តូរផ្ទាំង ៣ Tabs (Orders / Audit / Products)
+    '<div class="flex bg-white p-1 rounded-2xl border shadow-xs gap-1.5 text-xs font-bold">' +
+      '<button id="hubTabBtn_ORDERS" onclick="switchOnlineHubTab(\'ORDERS\')" class="flex-1 py-2 rounded-xl transition flex items-center justify-center gap-1.5 bg-emerald-700 text-white shadow">' +
+        '<i class="fas fa-truck-fast"></i> ១. បញ្ជីកុម្ម៉ង់បច្ចុប្បន្ន' +
+      '</button>' +
+      '<button id="hubTabBtn_AUDIT" onclick="switchOnlineHubTab(\'AUDIT\')" class="flex-1 py-2 rounded-xl transition flex items-center justify-center gap-1.5 bg-slate-100 text-slate-600 hover:bg-slate-200">' +
+        '<i class="fas fa-receipt"></i> ២. ប្រវត្តិលក់ & ដោះស្រាយវិវាទ' +
+      '</button>' +
+      '<button id="hubTabBtn_PRODUCTS" onclick="switchOnlineHubTab(\'PRODUCTS\')" class="flex-1 py-2 rounded-xl transition flex items-center justify-center gap-1.5 bg-slate-100 text-slate-600 hover:bg-slate-200">' +
+        '<i class="fas fa-boxes-stacked"></i> ៣. ទំនិញកំពុងបង្ហាញលើ Web' +
+      '</button>' +
+    '</div>' +
+
+    // ៣. តួខ្លួនផ្ទាំងនីមួយៗ
+    '<div id="hubTabContent_ORDERS" class="space-y-3"></div>' +
+    '<div id="hubTabContent_AUDIT" class="space-y-3 hidden"></div>' +
+    '<div id="hubTabContent_PRODUCTS" class="space-y-3 hidden"></div>' +
+  '</div>';
+
+  loadOnlineHubOrdersTab();
+}
+
+// ==========================================
+// 🔄 មុខងារប្តូរផ្ទាំង Tabs ក្នុង Online Hub (Orders / Audit / Products)
+// ==========================================
+function switchOnlineHubTab(tab) {
+  activeOnlineHubTab = tab;
+
+  // Reset ពណ៌ប៊ូតុង Tabs
+  ['ORDERS', 'AUDIT', 'PRODUCTS'].forEach(function(t) {
+    var btn = document.getElementById('hubTabBtn_' + t);
+    var content = document.getElementById('hubTabContent_' + t);
+    if (btn && content) {
+      if (t === tab) {
+        btn.className = "flex-1 py-2 rounded-xl transition flex items-center justify-center gap-1.5 bg-emerald-700 text-white shadow font-bold text-xs";
+        content.classList.remove('hidden');
+      } else {
+        btn.className = "flex-1 py-2 rounded-xl transition flex items-center justify-center gap-1.5 bg-slate-100 text-slate-600 hover:bg-slate-200 font-bold text-xs";
+        content.classList.add('hidden');
+      }
+    }
+  });
+
+  if (tab === 'ORDERS') loadOnlineHubOrdersTab();
+  else if (tab === 'AUDIT') loadOnlineHubAuditTab();
+  else if (tab === 'PRODUCTS') loadOnlineHubProductsTab();
+}
+
+// 🌐 TAB ៣៖ ទំនិញកំពុងបង្ហាញលើ WEB (ពង្រីក ៥-៦ ជួរលើ PC ធំ)
+async function loadOnlineHubProductsTab() {
+  var area = document.getElementById('hubTabContent_PRODUCTS');
+  if (!area) return;
+
+  var onlineProds = (allProducts || []).filter(function(p) {
+    var ch = String(p.channel || 'ALL').toUpperCase();
+    return ch === 'ALL' || ch === 'ONLINE';
+  });
+
+  var rateUSD = (typeof exchangeRateUSD !== 'undefined') ? exchangeRateUSD : 4100;
+  var rateTHB = (typeof exchangeRateTHB !== 'undefined') ? exchangeRateTHB : 115;
+
+  var html = '<div class="card border-t-4 border-emerald-600 shadow-xl p-4 sm:p-5 mb-0 space-y-3 bg-white">' +
+    '<div class="flex justify-between items-center">' +
+      '<h3 class="font-black text-slate-900 text-xs sm:text-base flex items-center gap-2">' +
+        '<i class="fas fa-boxes-stacked text-emerald-600"></i>ទំនិញកំពុងដាក់លក់លើ Web តាមផ្ទះ (' + onlineProds.length + ' មុខ)' +
+      '</h3>' +
+      '<button type="button" onclick="loadModule(\'Stock\')" class="text-xs font-bold text-emerald-700 hover:underline flex items-center gap-1">' +
+        '<i class="fas fa-pen-to-square"></i> កែប្រែក្នុងស្តុក ➔' +
+      '</button>' +
+    '</div>' +
+    '<div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2.5 sm:gap-3 pt-1">';
+
+  onlineProds.forEach(function(p) {
+    var imgUrl = p.img || "https://cdn-icons-png.flaticon.com/512/3100/3100566.png";
+    var rawCurr = (p.currency || 'KHR').toUpperCase();
+    var onlinePrice = parseFloat(p.online_price || p.price || 0);
+
+    var khrVal = 0, thbVal = 0, usdVal = 0;
+    if (rawCurr === 'USD') {
+      khrVal = Math.round(onlinePrice * rateUSD);
+      usdVal = onlinePrice;
+      thbVal = Math.round(khrVal / rateTHB);
+    } else if (rawCurr === 'THB') {
+      khrVal = Math.round(onlinePrice * rateTHB);
+      thbVal = onlinePrice;
+      usdVal = parseFloat((khrVal / rateUSD).toFixed(2));
+    } else {
+      khrVal = Math.round(onlinePrice);
+      thbVal = Math.round(onlinePrice / rateTHB);
+      usdVal = parseFloat((onlinePrice / rateUSD).toFixed(2));
+    }
+
+    var khrText = '៛ ' + Number(khrVal).toLocaleString();
+    var thbText = '฿ ' + Number(thbVal).toLocaleString();
+    var usdText = '$ ' + Number(usdVal).toFixed(2);
+
+    var priceDisplay = '<div class="space-y-0.5 text-center my-1 leading-tight">' +
+      '<div class="text-xs font-black text-emerald-700 leading-tight">' + khrText + '</div>' +
+      '<div class="text-[10px] font-black text-amber-700 leading-tight">' + thbText + '</div>' +
+      '<div class="text-[10px] font-black text-blue-700 leading-tight">' + usdText + '</div>' +
+    '</div>';
+
+    var isOutOfStock = (p.type === 'ទិញគេ' && parseFloat(p.stock || 0) <= 0);
+
+    html += '<div class="bg-slate-50 p-2.5 sm:p-3 rounded-2xl border border-slate-200 text-center space-y-1 relative shadow-2xs hover:shadow-md transition">' +
+      (isOutOfStock ? '<span class="absolute top-2 left-2 bg-red-100 text-red-700 text-[9px] font-black px-1.5 py-0.2 rounded-full border border-red-300">អស់ស្តុក</span>' : '') +
+      '<div class="w-16 h-16 mx-auto flex items-center justify-center p-1"><img src="' + imgUrl + '" class="max-w-full max-h-full object-contain"></div>' +
+      '<b class="text-xs text-slate-800 line-clamp-1 block">' + p.name + '</b>' +
+      priceDisplay +
+      '<span class="text-[10px] text-slate-400 font-bold block">' + (p.type === 'ផលិតឯង' ? 'ផលិតឯង' : ('សល់ ' + p.stock)) + '</span>' +
+    '</div>';
+  });
+
+  html += '</div></div>';
+    area.innerHTML = html;
+}
+// ==========================================
+// 📦 TAB ១៖ បញ្ជីកុម្ម៉ង់បច្ចុប្បន្ន (ស្រង់មកវិញពេញលេញ)
+// ==========================================
+async function loadOnlineHubOrdersTab() {
+  var area = document.getElementById('hubTabContent_ORDERS');
+  if (!area) return;
+
+  area.innerHTML = '<div class="card p-4 text-center text-slate-400 italic text-xs bg-white">' +
+    '<i class="fas fa-spinner fa-spin mr-1 text-amber-600 text-base"></i> កំពុងទាញទិន្នន័យការកុម្ម៉ង់...' +
+  '</div>';
+
+  try {
+    const { data: activeList, error: actErr } = await supabaseClient
+      .from('orders')
+      .select('*')
+      .in('status', ['Pending', 'Assigned', 'Departed'])
+      .order('created_at', { ascending: false });
+
+    if (actErr) throw actErr;
+
+    var list = activeList || [];
+
+    if (list.length === 0) {
+      area.innerHTML = '<div class="card p-8 border-t-4 border-emerald-500 shadow-md mb-0 text-center space-y-2 bg-white rounded-2xl">' +
+        '<div class="w-12 h-12 mx-auto rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center text-xl shadow-inner"><i class="fas fa-check"></i></div>' +
+        '<b class="text-slate-800 text-sm block">បច្ចុប្បន្នគ្មានការកុម្ម៉ង់ដែលរង់ចាំដឹកជញ្ជូនឡើយ!</b>' +
+        '<p class="text-xs text-slate-400">រាល់ពេលភ្ញៀវកុម្ម៉ង់លើ Web វានឹងលោតមកទីនេះភ្លាមៗ។</p>' +
+      '</div>';
+      return;
+    }
+
+    var html = '<div class="space-y-3">';
+    list.forEach(function(o) {
+      var isPending = (o.status === 'Pending');
+      var isDeparted = (o.status === 'Departed');
+
+      var safeCustName = escapeHtml(o.customer_name || 'អតិថិជន');
+      var safeOrderId = escapeHtml(o.order_id || '');
+      var safePhone = escapeHtml(o.phone || '-');
+      var safeDriver = escapeHtml(o.driver_name || 'អ្នកដឹក');
+
+      var statusBadge = isPending ? 
+        '<span class="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-amber-100 text-amber-900 border border-amber-300 whitespace-nowrap">⏳ រង់ចាំចាត់ចែង</span>' : 
+        (isDeparted ? 
+          '<span class="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-blue-100 text-blue-900 border border-blue-300 animate-pulse whitespace-nowrap">🛵💨 កំពុងធ្វើដំណើរ (' + safeDriver + ')</span>' : 
+          '<span class="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 text-emerald-900 border border-emerald-300 whitespace-nowrap">📦 បានចាត់ចែង (' + safeDriver + ')</span>');
+
+      var rawLoc = (o.location_url || o.address || '').trim();
+      var dateStr = new Date(o.created_at).toLocaleString('km-KH', { dateStyle: 'short', timeStyle: 'short' });
+
+      html += '<div class="card p-4 border-l-4 ' + (isPending ? 'border-amber-500' : 'border-blue-500') + ' shadow-md mb-0 space-y-2.5 hover:shadow-lg transition bg-white rounded-2xl">' +
+        '<div class="flex justify-between items-start border-b pb-2">' +
+          '<div>' +
+            '<b class="text-sm font-black text-slate-900">' + safeCustName + '</b>' +
+            '<div class="text-[10px] text-slate-400 mt-0.5 font-mono">កូដ៖ <code>' + safeOrderId + '</code> | ម៉ោង៖ ' + dateStr + '</div>' +
+          '</div>' +
+          '<div class="text-right">' +
+            '<b class="text-emerald-700 text-sm font-black">៛ ' + Number(o.total || 0).toLocaleString() + '</b>' +
+            '<div class="mt-0.5">' + statusBadge + '</div>' +
+          '</div>' +
+        '</div>' +
+        '<div class="text-xs text-slate-700 space-y-1.5 bg-slate-50 p-2.5 rounded-xl border border-slate-100">' +
+          '<div><b>📞 ទូរស័ព្ទ៖</b> <span class="text-emerald-700 font-bold">' + safePhone + '</span></div>' +
+          '<div>' +
+            '<span class="text-slate-500 font-bold text-[11px] block mb-1">📦 មុខទំនិញកុម្ម៉ង់៖</span>' +
+            (typeof formatOrderItemsVerticalListHTML === 'function' ? formatOrderItemsVerticalListHTML(o.items) : escapeHtml(o.items)) +
+          '</div>' +
+          (typeof formatOrderLocationBadgeHTML === 'function' ? formatOrderLocationBadgeHTML(rawLoc) : (rawLoc ? '<div><b>📍 ទីតាំង៖</b> ' + escapeHtml(rawLoc) + '</div>' : '')) +
+        '</div>' +
+        '<div class="flex justify-end pt-1">' +
+          '<button type="button" onclick="openOnlineOrdersModal()" class="px-3.5 py-1.5 bg-amber-500 hover:bg-amber-600 text-white rounded-xl text-xs font-black shadow-xs active:scale-95 transition flex items-center gap-1.5">' +
+            '<i class="fas fa-sliders text-[10px]"></i> បើកផ្ទាំងចាត់ចែងអ្នកដឹក' +
+          '</button>' +
+        '</div>' +
+      '</div>';
+    });
+    html += '</div>';
+    area.innerHTML = html;
+
+  } catch(e) {
+    area.innerHTML = '<div class="card p-4 text-center text-red-500 font-bold text-xs bg-white">កំហុស៖ ' + e.message + '</div>';
+  }
+}
+
+// ==========================================
+// 🔍 TAB ២៖ ប្រវត្តិលក់ & ដោះស្រាយវិវាទ (មាន Dropdown កំណត់ជួរដេក ២០ ដល់ ១,០០០ ជួរ)
+// ==========================================
+var currentAuditRowLimit = 50;
+var cachedAuditOrders = [];
+
+async function loadOnlineHubAuditTab() {
+  var area = document.getElementById('hubTabContent_AUDIT');
+  if (!area) return;
+
+  area.innerHTML = '<div class="card border-t-4 border-blue-600 shadow-xl p-5 mb-0 space-y-3">' +
+    '<div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">' +
+      '<div>' +
+        '<h3 class="font-black text-slate-900 text-sm sm:text-base flex items-center gap-2">' +
+          '<i class="fas fa-receipt text-blue-600"></i>ប្រវត្តិលក់ Online & ផ្ទៀងផ្ទាត់វិក្កយបត្រ' +
+        '</h3>' +
+        '<p class="text-[10.5px] text-slate-500 font-bold mt-0.5">ស្វែងរកភស្តុតាង និងដោះស្រាយវិវាទ / Refund</p>' +
+      '</div>' +
+      '<span id="auditRowsCountBadge" class="text-[10px] text-blue-900 bg-blue-100 border border-blue-200 px-2.5 py-0.5 rounded-full font-black">កំពុងទាញទិន្នន័យ...</span>' +
+    '</div>' +
+
+    // 🔍 ប្រអប់ Search រកតាមលេខទូរស័ព្ទ & 🔢 Dropdown កំណត់ចំនួនជួរដេក
+    '<div class="flex flex-col sm:flex-row gap-2">' +
+      '<div class="relative flex-1">' +
+        '<input type="text" id="inpOnlineAuditSearch" oninput="onOnlineAuditSearch(this.value)" placeholder="🔍 វាយលេខទូរស័ព្ទភ្ញៀវ, ឈ្មោះ ឬកូដកុម្ម៉ង់ (ORD-...) ដើម្បីឆែកមើលភស្តុតាង..." class="w-full border-2 border-blue-200 focus:border-blue-600 rounded-2xl p-2.5 pl-9 font-bold text-xs outline-none bg-slate-50 focus:bg-white">' +
+        '<i class="fas fa-search absolute left-3 top-3.5 text-slate-400 text-xs pointer-events-none"></i>' +
+      '</div>' +
+      '<div class="flex items-center gap-1.5 shrink-0 bg-slate-50 p-1 rounded-2xl border border-slate-200">' +
+        '<label for="selAuditRowLimit" class="text-[10px] font-black text-slate-600 uppercase pl-1.5 whitespace-nowrap">' +
+          '<i class="fas fa-list-ol text-blue-600 mr-1"></i>កំណត់ជួរដេក៖' +
+        '</label>' +
+        '<select id="selAuditRowLimit" onchange="changeAuditRowLimit(this.value)" class="text-xs font-black bg-white border border-slate-300 rounded-xl px-2.5 py-1.5 text-blue-950 outline-none focus:border-blue-500 cursor-pointer shadow-2xs">' +
+          '<option value="20"' + (currentAuditRowLimit === 20 ? ' selected' : '') + '>20 ជួរ</option>' +
+          '<option value="50"' + (currentAuditRowLimit === 50 ? ' selected' : '') + '>50 ជួរ</option>' +
+          '<option value="100"' + (currentAuditRowLimit === 100 ? ' selected' : '') + '>100 ជួរ</option>' +
+          '<option value="200"' + (currentAuditRowLimit === 200 ? ' selected' : '') + '>200 ជួរ</option>' +
+          '<option value="500"' + (currentAuditRowLimit === 500 ? ' selected' : '') + '>500 ជួរ</option>' +
+          '<option value="1000"' + (currentAuditRowLimit === 1000 ? ' selected' : '') + '>1,000 ជួរ</option>' +
+        '</select>' +
+      '</div>' +
+    '</div>' +
+
+    '<div id="onlineAuditResultsArea" class="space-y-3 pt-1">' +
+      '<div class="text-center py-8 text-slate-400 italic text-xs"><i class="fas fa-spinner fa-spin mr-1"></i> កំពុងទាញប្រវត្តិលក់ Online...</div>' +
+    '</div>' +
+  '</div>';
+
+  fetchOnlineAuditOrders();
+}
+
+function changeAuditRowLimit(val) {
+  currentAuditRowLimit = parseInt(val) || 50;
+  fetchOnlineAuditOrders();
+}
+
+// 🔍 មុខងារទាញប្រវត្តិលក់ Online តាមចំនួនជួរដេកដែលបានកំណត់ (២០ ដល់ ១,០០០ ជួរ)
+async function fetchOnlineAuditOrders() {
+  var resArea = document.getElementById('onlineAuditResultsArea');
+  var badge = document.getElementById('auditRowsCountBadge');
+  if (!resArea) return;
+
+  var limitVal = parseInt(currentAuditRowLimit) || 50;
+
+  try {
+    const { data: list, error } = await supabaseClient
+      .from('orders')
+      .select('*')
+      .order('created_at', { ascending: false })
+      .limit(limitVal);
+
+    if (error) throw error;
+    cachedAuditOrders = list || [];
+
+    if (badge) {
+      badge.innerText = 'បង្ហាញ ' + cachedAuditOrders.length + ' ជួរ (កំណត់ ' + limitVal + ')';
+    }
+
+    renderOnlineAuditResultsList();
+  } catch(e) {
+    if (resArea) resArea.innerHTML = '<div class="text-center py-4 text-red-500 font-bold text-xs">កំហុសទាញទិន្នន័យ៖ ' + e.message + '</div>';
+  }
+}
+
+function onOnlineAuditSearch(val) {
+  onlineAuditSearchKeyword = (val || '').toLowerCase().trim();
+  renderOnlineAuditResultsList();
+}
+
+// 🔍 មុខងារស្វែងរកក្នុង Online Hub (ដំណើរការ ១០០% ទាំងឈ្មោះខ្មែរ លេខទូរស័ព្ទ និងកូដកុម្ម៉ង់)
+function renderOnlineAuditResultsList() {
+  var resArea = document.getElementById('onlineAuditResultsArea');
+  if (!resArea) return;
+
+  var q = (onlineAuditSearchKeyword || '').toLowerCase().trim();
+  var searchDigits = q.replace(/[^0-9]/g, '');
+
+  var filtered = cachedAuditOrders.filter(function(o) {
+    if (!q) return true;
+    var nameStr = String(o.customer_name || '').toLowerCase();
+    var idStr = String(o.order_id || '').toLowerCase();
+    var driverStr = String(o.driver_name || '').toLowerCase();
+    var addrStr = String(o.address || '').toLowerCase();
+    var rawPhone = String(o.phone || '').replace(/[^0-9]/g, '');
+
+    var matchName = nameStr.indexOf(q) !== -1;
+    var matchId = idStr.indexOf(q) !== -1;
+    var matchDriver = driverStr.indexOf(q) !== -1;
+    var matchAddr = addrStr.indexOf(q) !== -1;
+    var matchPhone = searchDigits ? (rawPhone.indexOf(searchDigits) !== -1) : false;
+
+    return matchName || matchId || matchPhone || matchDriver || matchAddr;
+  });
+
+  if (filtered.length === 0) {
+    resArea.innerHTML = '<div class="p-8 text-center text-slate-400 italic text-xs">រកមិនឃើញការកុម្ម៉ង់ត្រូវនឹងពាក្យស្វែងរកឡើយ</div>';
+    return;
+  }
+
+  var html = '';
+  filtered.forEach(function(o) {
+    var isDelivered = (o.status === 'Delivered');
+    var isCancelled = (o.status === 'Cancelled');
+    var dateStr = new Date(o.created_at).toLocaleString('km-KH', { dateStyle: 'short', timeStyle: 'short' });
+
+    var safeCustName = escapeHtml(o.customer_name || 'អតិថិជន');
+    var safeOrderId = escapeHtml(o.order_id || '');
+    var safePhone = escapeHtml(o.phone || '-');
+    var safeItems = escapeHtml(o.items || '');
+    var safeDriver = escapeHtml(o.driver_name || '');
+    var safeDriverPhone = escapeHtml(o.driver_phone || '-');
+    var safePayMethod = escapeHtml(o.payment_method || 'COD');
+    var safeAddress = escapeHtml(o.address || '');
+    var safeStatus = escapeHtml(o.status || '');
+
+    var jsSafeCustName = escapeHtml(String(o.customer_name || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
+    var jsSafeItems = escapeHtml(String(o.items || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
+    var jsSafeLoc = escapeHtml(String(o.location_url || o.address || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
+
+    if (o.photo_url) {
+      storeOrderPhoto(o.order_id, o.photo_url, safeCustName);
+    }
+
+    var statusBadge = isDelivered ? 
+      '<span class="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 text-emerald-900 border border-emerald-300">✅ ដឹកដល់ (ទូទាត់រួច)</span>' : 
+      (isCancelled ? 
+        '<span class="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-red-100 text-red-700 border border-red-300">❌ បានបោះបង់ / សងលុយ</span>' : 
+        '<span class="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-amber-100 text-amber-900 border border-amber-300">⏳ ' + safeStatus + '</span>');
+
+    html += '<div class="bg-white p-3.5 rounded-2xl border ' + (isCancelled ? 'border-red-200 bg-red-50/20' : 'border-slate-200') + ' shadow-xs space-y-2.5 hover:shadow-md transition">' +
+      '<div class="flex justify-between items-start border-b pb-2">' +
+        '<div>' +
+          '<b class="text-xs sm:text-sm text-slate-900 font-black"><i class="fas fa-user-circle text-blue-600 mr-1"></i>' + safeCustName + '</b>' +
+          '<div class="text-[10px] text-slate-400 mt-0.5 font-mono">កូដ៖ ' + safeOrderId + ' | ម៉ោង៖ ' + dateStr + '</div>' +
+        '</div>' +
+        '<div class="text-right">' +
+          '<b class="text-emerald-700 text-xs sm:text-sm font-black">៛ ' + Number(o.total || 0).toLocaleString() + '</b>' +
+          '<div class="mt-0.5">' + statusBadge + '</div>' +
+        '</div>' +
+      '</div>' +
+
+      '<div class="bg-slate-50 p-2.5 rounded-xl border border-slate-100 text-xs space-y-1 text-slate-700">' +
+        '<div><b>📞 ទូរស័ព្ទភ្ញៀវ៖</b> <span class="text-emerald-700 font-bold">' + safePhone + '</span></div>' +
+        '<div><b>📦 មុខទំនិញ៖</b> ' + safeItems + '</div>' +
+        '<div><b>🛵 អ្នកដឹកជញ្ជូន៖</b> ' + (safeDriver ? (safeDriver + ' (📞 ' + safeDriverPhone + ')') : 'មិនទាន់ចាត់ចែង') + '</div>' +
+        '<div><b>💳 វិធីបង់ប្រាក់៖</b> ' + safePayMethod + '</div>' +
+        (safeAddress ? '<div><b>📍 អាសយដ្ឋាន/ចំណាំ៖</b> ' + safeAddress + '</div>' : '') +
+      '</div>' +
+
+      '<div class="flex flex-wrap items-center justify-between gap-2 pt-0.5">' +
+        '<div class="flex items-center gap-1.5">' +
+          (o.photo_url ? 
+          '<button type="button" onclick="viewOrderHousePhotoById(\'' + safeOrderId + '\')" class="px-2.5 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 rounded-xl text-xs font-bold shadow-2xs flex items-center gap-1 active:scale-95 transition">' +
+            '<i class="fas fa-camera text-amber-600"></i> មើលរូបផ្ទះ' +
+          '</button>' : '') +
+          (o.location_url || o.address ? 
+          '<button type="button" onclick="openOrderMap(\'' + jsSafeLoc + '\')" class="px-2.5 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-900 border border-blue-200 rounded-xl text-xs font-bold shadow-2xs flex items-center gap-1 active:scale-95 transition">' +
+            '<i class="fas fa-map-location-dot text-blue-600"></i> ផែនទី' +
+          '</button>' : '') +
+        '</div>' +
+
+        (isDelivered ? 
+        '<button type="button" onclick="refundAndVoidOnlineOrder(\'' + safeOrderId + '\', \'' + jsSafeCustName + '\', ' + (o.total || 0) + ', \'' + jsSafeItems + '\')" class="px-3 py-1.5 bg-red-600 hover:bg-red-700 text-white rounded-xl text-xs font-black shadow-xs flex items-center gap-1 active:scale-95 transition">' +
+          '<i class="fas fa-rotate-left text-xs"></i> សងលុយវិញ / បោះបង់ (Refund)' +
+        '</button>' : '') +
+      '</div>' +
+    '</div>';
+  });
+  resArea.innerHTML = html;
+}
+// ⚠️ មុខងារដោះស្រាយវិវាទ៖ បង្វិលសងលុយ & កាត់ស្តុកត្រឡប់មកវិញ (ស្គាល់ទាំងសំបកធុង 🛢️ និងកាដូថែម 🎁)
+async function refundAndVoidOnlineOrder(orderId, custName, total, itemsText) {
+  var ok = await kcConfirm({
+    title: "ដោះស្រាយវិវាទ (Refund / Void Order)",
+    message: "តើអ្នកពិតជាចង់បោះបង់ ឬបង្វិលសងប្រាក់ចំនួន ៛ " + Number(total).toLocaleString() + " ទៅកាន់ភ្ញៀវ [" + custName + "] វិញមែនទេ? ស្តុកទំនិញ (រួមទាំងសំបកធុង និងកាដូថែម) នឹងត្រូវបង្វិលសងចូលឃ្លាំងវិញដោយស្វ័យប្រវត្តិ។",
+    type: "danger",
+    confirmText: "យល់ព្រមសងលុយ & បោះបង់"
+  });
+
+  if (!ok) return;
+
+  try {
+    // ១. ប្តូរ Status ក្នុង Orders ទៅ Cancelled
+    const { error: ordErr } = await supabaseClient
+      .from('orders')
+      .update({ status: 'Cancelled' })
+      .eq('order_id', orderId);
+
+    if (ordErr) throw ordErr;
+
+    // ធានាថាមានបញ្ជីទំនិញស្រស់ៗពី Database
+    if (!allProducts || allProducts.length === 0) {
+      const { data: pList } = await supabaseClient.from('products').select('*');
+      if (pList) allProducts = pList;
+    }
+
+    // ២. បង្វិលស្តុកទំនិញសងចូលឃ្លាំងវិញ (ស្គាល់ទាំងទំនិញទូទៅ សំបកធុង 🛢️ និងកាដូថែម 🎁)
+    try {
+      var itemParts = String(itemsText).split(',');
+      for (var i = 0; i < itemParts.length; i++) {
+        var partStr = itemParts[i].trim();
+        if (!partStr) continue;
+        var m = partStr.match(/^(.*)\s+x\s*(\d+(?:\.\d+)?)$/i);
+        if (m) {
+          var rawName = m[1].trim();
+          var pQty = parseFloat(m[2].trim() || 0);
+          
+          // 🧹 ជម្រះ Emoji និងស្លាក Free ដើម្បីស្វែងរកឈ្មោះទំនិញពិតប្រាកដក្នុងស្តុក
+          var cleanName = rawName
+            .replace(/🎁\s*\[Free\]/gi, '')
+            .replace(/\[Free\]/gi, '')
+            .replace(/\[កាដូថែម Free\]/gi, '')
+            .replace(/🛢️/gi, '')
+            .trim();
+
+          // ស្វែងរកទំនិញគោល
+          var prodObj = allProducts.find(p => p.name.trim().toLowerCase() === cleanName.toLowerCase());
+
+          // 🛢️ បើជាសំបកធុង ហើយមិនទាន់រកឃើញ ស្វែងរកតាមពាក្យគន្លឹះ "សំបក"
+          if (!prodObj && (cleanName.includes('សំបក') || cleanName.includes('ធុង'))) {
+            prodObj = allProducts.find(function(p) {
+              var pName = (p.name || '').toLowerCase();
+              if (cleanName.includes('ខៀវ')) return pName.includes('សំបក') && pName.includes('ខៀវ');
+              if (cleanName.includes('ស')) return pName.includes('សំបក') && pName.includes('ស');
+              return false;
+            });
+          }
+
+          if (prodObj && prodObj.type === 'ទិញគេ' && pQty > 0) {
+            const { data: newStockVal, error: stkErr } = await supabaseClient.rpc('adjust_product_stock', {
+              p_token: (currentUser && currentUser.sessionToken) ? currentUser.sessionToken : '',
+              p_product_id: prodObj.id,
+              p_delta: Math.abs(parseFloat(pQty))
+            });
+            if (!stkErr && newStockVal !== null && newStockVal !== undefined) {
+              prodObj.stock = parseFloat(newStockVal);
+            } else {
+              var restoredStock = parseFloat(prodObj.stock || 0) + pQty;
+              await supabaseClient.from('products').update({ stock: restoredStock }).eq('id', prodObj.id);
+              prodObj.stock = restoredStock;
+            }
+          }
+        }
+      }
+    } catch(stkErr) {
+      console.warn("Restoring stock error on refund:", stkErr);
+    }
+
+    // ៣. កត់ត្រាប្រតិបត្តិការដកប្រាក់ចេញ (Negative Transaction / Refund Log)
+    var tid = "REFUND-" + new Date().getTime();
+    await supabaseClient.from('transactions').insert([{
+      transaction_id: tid,
+      customer_name: custName,
+      product_name: "សងប្រាក់អតិថិជនវិញ (Refund Online: " + orderId + ")",
+      qty: 1,
+      price: -total,
+      currency: "KHR",
+      total: -total,
+      paid_khr: -total,
+      recorded_by: (currentUser.fullName || "Admin") + " (ដោះស្រាយវិវាទ)",
+      status: "Paid",
+      payment_method: "Cash"
+    }]);
+
+    // ធ្វើបច្ចុប្បន្នភាពស្ថានភាពក្នុង Memory ភ្លាមៗ
+    if (Array.isArray(cachedAuditOrders)) {
+      var foundAudit = cachedAuditOrders.find(o => o.order_id === orderId);
+      if (foundAudit) foundAudit.status = 'Cancelled';
+    }
+    if (Array.isArray(adminOnlineOrdersCache)) {
+      var foundAdmin = adminOnlineOrdersCache.find(o => o.order_id === orderId);
+      if (foundAdmin) foundAdmin.status = 'Cancelled';
+    }
+
+    // 🎉 ប្រើ kcAlert ជូនដំណឹងជោគជ័យ
+    if (typeof kcAlert === 'function') {
+      await kcAlert({
+        title: "សងប្រាក់ជោគជ័យ! 🎉",
+        message: "បានបោះបង់ការកុម្ម៉ង់ [" + orderId + "] និងបង្វិលស្តុកទំនិញ/សំបកធុងសងចូលឃ្លាំងវិញជោគជ័យ!",
+        type: "success"
+      });
+    } else {
+      showToast("បានបោះបង់ការកុម្ម៉ង់ និងកត់ត្រាសងប្រាក់ជូនភ្ញៀវជោគជ័យ!", "success");
+    }
+
+    // ៤. ផ្ញើ Telegram Alert ទៅថៅកែភ្លាមៗ (តាមម៉ោងកម្ពុជា)
+    try {
+      var timeKhNow = new Date().toLocaleString('km-KH', { 
+        timeZone: 'Asia/Phnom_Penh', 
+        dateStyle: 'short', 
+        timeStyle: 'short' 
+      });
+
+      var tgMsg = "⚠️ <b>[KC WATER - ដោះស្រាយវិវាទ & សងប្រាក់ភ្ញៀវ (Refund Online)]</b>\n\n" +
+                  "🆔 <b>កូដកុម្ម៉ង់៖</b> <code>" + orderId + "</code>\n" +
+                  "👤 <b>អតិថិជន៖</b> " + custName + "\n" +
+                  "📦 <b>ទំនិញបង្វិលចូលស្តុកវិញ៖</b> " + itemsText + "\n" +
+                  "💰 <b>ទឹកប្រាក់សងវិញ៖</b> <b>-៛ " + Number(total).toLocaleString() + "</b>\n" +
+                  "✍️ <b>អ្នកដោះស្រាយ៖</b> " + (currentUser.fullName || "Admin") + "\n" +
+                  "🕒 <b>ម៉ោង៖</b> " + timeKhNow;
+      sendTelegramAlert(tgMsg);
+    } catch(tgE) {}
+
+    await fetchInitialPOSData();
+    fetchOnlineAuditOrders();
+
+  } catch(err) {
+    if (typeof kcAlert === 'function') {
+      await kcAlert({ title: "កំហុស", message: err.message, type: "danger" });
+    } else {
+      showToast("កំហុសដោះស្រាយវិវាទ៖ " + err.message, "error");
+    }
+  }
+}
+
+
+// ==========================================================================
+// 📦 ៣. ផ្ទាំងប័ណ្ណដេប៉ូ (Pick-up Route) + ប៊ូតុង Telegram ទី ១ (ផ្ញើឱ្យដេប៉ូត្រៀមទុកមុន)
+// ==========================================================================
+async function openOrderPickupManifestModal(orderId) {
+  if (!orderId) return;
+
+  var existing = document.getElementById('orderPickupManifestModal');
+  if (existing) existing.remove();
+
+  var isAdmin = (currentUser && currentUser.role === 'Admin');
+
+  var modalHtml = '<div id="orderPickupManifestModal" class="fixed inset-0 z-[8000] flex items-center justify-center p-3 sm:p-4 overflow-y-auto">' +
+    '<div class="fixed inset-0 bg-slate-950/70 backdrop-blur-xs" onclick="closeOrderPickupManifestModal()"></div>' +
+    '<div class="bg-white rounded-3xl shadow-2xl z-10 w-full max-w-md p-4 sm:p-5 space-y-3 text-center relative border border-slate-100 animate-in zoom-in-95 duration-200 my-auto max-h-[92dvh] flex flex-col">' +
+      '<div class="flex justify-between items-center border-b pb-2">' +
+        '<div class="text-left">' +
+          '<h3 class="font-black text-slate-900 text-xs sm:text-base flex items-center gap-1.5">' +
+            '<i class="fas fa-boxes-packing text-rose-600"></i> បញ្ជីទីតាំងទៅយកអីវ៉ាន់ (Pick-up Route)' +
+          '</h3>' +
+          '<p class="text-[10px] text-slate-500 font-mono mt-0.5" id="pmOrderCodeLabel">កូដកុម្ម៉ង់៖ ' + orderId + '</p>' +
+        '</div>' +
+        '<button type="button" onclick="closeOrderPickupManifestModal()" class="w-8 h-8 rounded-full bg-slate-100 text-slate-400 hover:text-slate-700 text-lg font-bold flex items-center justify-center">&times;</button>' +
+      '</div>' +
+
+      // 💵 ទឹកប្រាក់ត្រូវប្រមូលពីភ្ញៀវពេលដឹកដល់ (ធំៗច្បាស់ៗសម្រាប់អ្នកដឹក)
+      '<div id="pmCustomerCollectionBox" class="p-2.5 sm:p-3 bg-gradient-to-r from-emerald-600 to-green-700 text-white rounded-2xl shadow-sm text-left flex justify-between items-center">' +
+        '<div>' +
+          '<span class="text-[10px] uppercase font-bold text-emerald-200 block">💵 ទឹកប្រាក់ត្រូវប្រមូលពីភ្ញៀវពេលដឹកដល់</span>' +
+          '<b id="pmCustomerAmountText" class="text-base sm:text-xl font-black text-white">កំពុងគណនា...</b>' +
+        '</div>' +
+        '<span id="pmCustomerPayMethodBadge" class="px-2.5 py-1 bg-white/20 text-white border border-white/30 rounded-xl font-black text-xs"></span>' +
+      '</div>' +
+
+      '<div id="pickupManifestContentArea" class="flex-1 overflow-y-auto space-y-2.5 text-left text-xs pr-1">' +
+        '<div class="text-center py-6 text-slate-400 italic text-xs"><i class="fas fa-spinner fa-spin mr-1 text-rose-600"></i> កំពុងរៀបចំផ្លូវទៅយកអីវ៉ាន់...</div>' +
+      '</div>' +
+
+      '<div id="pickupManifestSummaryFooter" class="pt-1.5 border-t text-left ' + (isAdmin ? '' : 'hidden') + '"></div>' +
+
+      '<button type="button" onclick="closeOrderPickupManifestModal()" class="w-full py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-xs active:scale-95 transition">' +
+        'រួចរាល់ (បិទ)' +
+      '</button>' +
+    '</div>' +
+  '</div>';
+  document.body.insertAdjacentHTML('beforeend', modalHtml);
+
+  try {
+    const { data: order, error: ordErr } = await supabaseClient
+      .from('orders')
+      .select('*')
+      .eq('order_id', orderId)
+      .maybeSingle();
+
+    if (ordErr || !order) throw new Error("រកមិនឃើញទិន្នន័យនៃការកុម្ម៉ង់នេះឡើយ");
+
+    var custAmtEl = document.getElementById('pmCustomerAmountText');
+    var custPayBadge = document.getElementById('pmCustomerPayMethodBadge');
+    if (custAmtEl) custAmtEl.innerText = '៛ ' + Number(order.total || 0).toLocaleString();
+    if (custPayBadge) custPayBadge.innerText = order.payment_method || 'COD (លុយសុទ្ធ)';
+
+    if (typeof loadDepotsFromSupabase === 'function') {
+      await loadDepotsFromSupabase();
+    }
+    const { data: depotSettings } = await supabaseClient
+      .from('settings')
+      .select('key, value')
+      .like('key', 'DEPOT_%');
+
+    var prodDepotMap = {};
+    (depotSettings || []).forEach(function(r) {
+      var pId = r.key.replace('DEPOT_', '');
+      prodDepotMap[pId] = r.value;
+    });
+
+    if (!allProducts || allProducts.length === 0) {
+      const { data: prods } = await supabaseClient.from('products').select('*');
+      if (prods) allProducts = prods;
+    }
+
+    var rateUSD = (typeof exchangeRateUSD !== 'undefined') ? exchangeRateUSD : 4100;
+    var rateTHB = (typeof exchangeRateTHB !== 'undefined') ? exchangeRateTHB : 115;
+
+    var depotGroups = {};
+    var totalCashToPayDepots = 0;
+    var totalCreditWithDepots = 0;
+
+    var rawItemsText = order.items || '';
+    var itemParts = rawItemsText.split(',');
+
+    itemParts.forEach(function(partStr) {
+      var str = partStr.trim();
+      if (!str) return;
+
+      var m = str.match(/^(.*)\s+x\s*(\d+(?:\.\d+)?)$/i);
+      var rawName = m ? m[1].trim() : str;
+      var qty = m ? parseFloat(m[2].trim() || 1) : 1;
+      if (isNaN(qty) || qty <= 0) qty = 1;
+
+      var cleanName = rawName
+        .replace(/🎁\s*\[Free\]/gi, '')
+        .replace(/\[Free\]/gi, '')
+        .replace(/\[កាដូថែម Free\]/gi, '')
+        .replace(/🛢️/gi, '')
+        .trim();
+
+      var matchedProd = (allProducts || []).find(function(p) {
+        return p.name.trim().toLowerCase() === cleanName.toLowerCase();
+      });
+
+      var depotId = 'DEPOT_KC';
+      if (matchedProd && matchedProd.id && prodDepotMap[matchedProd.id]) {
+        depotId = prodDepotMap[matchedProd.id];
+      }
+
+      var depotObj = (activePartnerDepots || []).find(d => d.id === depotId) || {
+        id: depotId,
+        name: (depotId === 'DEPOT_KC' ? 'រោងចក្រទឹក KC WATER (ឃ្លាំងផ្ទាល់)' : 'ដេប៉ូដៃគូ'),
+        phone: '077 934 748',
+        location: '',
+        mapUrl: '',
+        payTerms: 'CASH',
+        isInternal: (depotId === 'DEPOT_KC')
+      };
+
+      var rawCost = matchedProd ? parseFloat(matchedProd.cost || 0) : 0;
+      var costCurr = matchedProd ? (matchedProd.currency || 'KHR').toUpperCase() : 'KHR';
+      var costKhr = rawCost;
+      if (costCurr === 'USD') costKhr = Math.round(rawCost * rateUSD);
+      else if (costCurr === 'THB') costKhr = Math.round(rawCost * rateTHB);
+
+      var lineTotalCost = costKhr * qty;
+
+      if (!depotGroups[depotId]) {
+        depotGroups[depotId] = {
+          depot: depotObj,
+          items: [],
+          totalCost: 0
+        };
+      }
+
+      depotGroups[depotId].items.push({
+        name: cleanName,
+        qty: qty,
+        unitCostKhr: costKhr,
+        totalCostKhr: lineTotalCost,
+        isFreeGift: rawName.includes('Free') || rawName.includes('🎁')
+      });
+      depotGroups[depotId].totalCost += lineTotalCost;
+
+      if (!depotObj.isInternal) {
+        if (depotObj.payTerms === 'CASH') {
+          totalCashToPayDepots += lineTotalCost;
+        } else {
+          totalCreditWithDepots += lineTotalCost;
+        }
+      }
+    });
+
+    window.__currentManifestDepotGroups = depotGroups;
+
+    var contentArea = document.getElementById('pickupManifestContentArea');
+    var footerArea = document.getElementById('pickupManifestSummaryFooter');
+    if (!contentArea) return;
+
+    var html = '';
+    var groupKeys = Object.keys(depotGroups);
+
+    if (groupKeys.length === 0) {
+      contentArea.innerHTML = '<div class="text-center py-6 text-slate-400 italic">មិនមានទំនិញក្នុង Order នេះឡើយ</div>';
+      return;
+    }
+
+    var stepIndex = 1;
+    groupKeys.forEach(function(dId) {
+      var grp = depotGroups[dId];
+      var d = grp.depot;
+      var isInternal = (d.isInternal === true || d.id === 'DEPOT_KC');
+      var cleanPhone = String(d.phone || '').replace(/[^0-9]/g, '');
+
+      var payTermsBadge = '';
+      if (isAdmin) {
+        payTermsBadge = isInternal ? 
+          '<span class="px-2 py-0.5 rounded-full text-[9px] font-black bg-blue-100 text-blue-900 border border-blue-200">💧 លើកពីរោងចក្រ</span>' : 
+          (d.payTerms === 'CASH' ? 
+            '<span class="px-2 py-0.5 rounded-full text-[9px] font-black bg-emerald-100 text-emerald-900 border border-emerald-300">💵 សុទ្ធ ៛ ' + grp.totalCost.toLocaleString() + '</span>' : 
+            '<span class="px-2 py-0.5 rounded-full text-[9px] font-black bg-amber-100 text-amber-900 border border-amber-300">📝 ជំពាក់ ៛ ' + grp.totalCost.toLocaleString() + '</span>');
+      } else {
+        payTermsBadge = isInternal ? 
+          '<span class="px-2 py-0.5 rounded-full text-[9px] font-black bg-blue-100 text-blue-900 border border-blue-200">💧 រោងចក្រ KC</span>' : 
+          '<span class="px-2 py-0.5 rounded-full text-[9px] font-black bg-rose-100 text-rose-900 border border-rose-300">🏬 ដេប៉ូដៃគូ (កត់ជំពាក់)</span>';
+      }
+
+      var itemsListHtml = '';
+      grp.items.forEach(function(itm) {
+        var costDisplay = (isAdmin && !isInternal && itm.totalCostKhr > 0) ? 
+          ('<span class="text-[10px] text-slate-400 block font-normal">ដើម: ៛ ' + itm.totalCostKhr.toLocaleString() + '</span>') : '';
+
+        // 🖼️ ស្វែងរករូបភាពទំនិញ
+        var matchedItmProd = (allProducts || []).find(p => p.name.trim().toLowerCase() === itm.name.toLowerCase());
+        var itmImg = (matchedItmProd && matchedItmProd.img) ? matchedItmProd.img : 'https://cdn-icons-png.flaticon.com/512/3100/3100566.png';
+
+        itemsListHtml += '<div class="flex justify-between items-center text-xs py-1.5 border-b border-slate-100 last:border-none">' +
+          '<div class="flex items-center gap-2 min-w-0 flex-1">' +
+            '<div class="w-7 h-7 rounded-lg bg-slate-50 border p-0.5 flex items-center justify-center shrink-0 overflow-hidden">' +
+              '<img src="' + itmImg + '" class="max-w-full max-h-full object-contain">' +
+            '</div>' +
+            '<div class="min-w-0 flex-1">' +
+              '<b class="text-slate-800 truncate block">' + itm.name + '</b>' +
+              (itm.isFreeGift ? '<span class="text-[9px] font-black bg-amber-100 text-amber-900 px-1 rounded">Free</span>' : '') +
+            '</div>' +
+          '</div>' +
+          '<div class="text-right shrink-0 pl-2">' +
+            '<b class="text-blue-700 font-mono text-sm font-black bg-blue-50 px-2 py-0.5 rounded-lg border border-blue-200">x ' + itm.qty + '</b>' +
+            costDisplay +
+          '</div>' +
+        '</div>';
+      });
+
+      // 💬 ប៊ូតុង Telegram ទី ១ (ផ្ញើឱ្យដេប៉ូត្រៀមទុកមុន)
+      var advanceOrderTgBtn = (!isInternal && cleanPhone) ? 
+        ('<button type="button" onclick="sendDepotAdvanceOrderTelegram(\'' + dId + '\', \'' + order.order_id + '\')" class="px-2.5 py-1 bg-sky-50 hover:bg-sky-100 text-sky-900 border border-sky-300 rounded-lg font-bold text-[10px] flex items-center gap-1 active:scale-95 transition" title="ផ្ញើទៅ Telegram ដេប៉ូឱ្យត្រៀមអីវ៉ាន់ទុកមុន">' +
+          '<i class="fab fa-telegram text-sky-600"></i> ផ្ញើឱ្យត្រៀមទុក' +
+        '</button>') : '';
+
+      html += '<div class="p-3 bg-slate-50 rounded-2xl border-2 ' + (isInternal ? 'border-blue-200 bg-blue-50/20' : 'border-rose-200 bg-rose-50/20') + ' space-y-2">' +
+        '<div class="flex justify-between items-start gap-1">' +
+          '<div class="flex items-center gap-2 min-w-0 flex-1">' +
+            '<div class="w-6 h-6 rounded-lg ' + (isInternal ? 'bg-blue-600 text-white' : 'bg-rose-600 text-white') + ' flex items-center justify-center font-black text-xs shrink-0">' +
+              stepIndex +
+            '</div>' +
+            '<div class="min-w-0 flex-1">' +
+              '<b class="text-slate-900 block truncate text-xs">' + d.name + '</b>' +
+              (d.phone ? '<span class="text-[10px] text-emerald-800 font-bold font-mono">📞 ' + d.phone + '</span>' : '') +
+            '</div>' +
+          '</div>' +
+          '<div class="shrink-0">' + payTermsBadge + '</div>' +
+        '</div>' +
+
+        (d.location ? '<div class="text-[10.5px] text-slate-600 font-medium truncate"><i class="fas fa-location-dot text-rose-500 mr-1"></i>' + d.location + '</div>' : '') +
+
+        '<div class="bg-white p-2 rounded-xl border border-slate-200 space-y-0.5">' +
+          itemsListHtml +
+        '</div>' +
+
+        (!isInternal ? 
+        ('<div class="flex items-center justify-end gap-1.5 pt-0.5">' +
+          advanceOrderTgBtn +
+          (cleanPhone ? '<a href="tel:' + cleanPhone + '" class="px-2.5 py-1 bg-green-50 hover:bg-green-100 text-green-800 border border-green-200 rounded-lg font-bold text-[10px] flex items-center gap-1 active:scale-95 transition" style="text-decoration:none;"><i class="fas fa-phone text-green-600"></i> ខលដេប៉ូ</a>' : '') +
+          (d.mapUrl ? '<a href="' + d.mapUrl + '" target="_blank" class="px-2.5 py-1 bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 rounded-lg font-bold text-[10px] flex items-center gap-1 active:scale-95 transition" style="text-decoration:none;"><i class="fas fa-map-location-dot text-blue-600"></i> ផែនទី</a>' : '') +
+        '</div>') : '') +
+      '</div>';
+
+      stepIndex++;
+    });
+
+    contentArea.innerHTML = html;
+
+    if (isAdmin && footerArea) {
+      footerArea.innerHTML = '<div class="p-2.5 bg-slate-100 rounded-2xl border border-slate-200 space-y-1 text-xs font-bold">' +
+        (totalCashToPayDepots > 0 ? 
+        '<div class="flex justify-between text-rose-900"><span>💵 លុយសុទ្ធត្រូវបើកអីវ៉ាន់៖</span><b class="font-black text-rose-700">៛ ' + totalCashToPayDepots.toLocaleString() + '</b></div>' : '') +
+        (totalCreditWithDepots > 0 ? 
+        '<div class="flex justify-between text-amber-900"><span>📝 កត់ជំពាក់ដេប៉ូដៃគូសរុប៖</span><b class="font-black text-amber-700">៛ ' + totalCreditWithDepots.toLocaleString() + '</b></div>' : '') +
+      '</div>';
+    }
+
+  } catch(err) {
+    var contentArea = document.getElementById('pickupManifestContentArea');
+    if (contentArea) {
+      contentArea.innerHTML = '<div class="p-4 text-center text-red-500 font-bold text-xs">កំហុសទាញទិន្នន័យ៖ ' + err.message + '</div>';
+    }
+  }
+}
+
+function closeOrderPickupManifestModal() {
+  var modal = document.getElementById('orderPickupManifestModal');
+  if (modal) modal.remove();
 }
